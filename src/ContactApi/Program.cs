@@ -52,4 +52,18 @@ else
     builder.Services.AddSingleton<IEmailNotifier, LogOnlyEmailNotifier>();
 }
 
+// ---- Xolve orders (POST /api/order): same storage and email service, separate inbox and allowed sites. ----
+var orderOptions = OrderOptions.From(key => config[key]);
+builder.Services.AddSingleton(orderOptions);
+builder.Services.AddSingleton<OrderService>();
+if (!string.IsNullOrWhiteSpace(acsConnection) && !string.IsNullOrWhiteSpace(sender) && !string.IsNullOrWhiteSpace(orderOptions.NotifyEmail))
+{
+    builder.Services.AddSingleton<IOrderMailer>(sp => new AcsOrderMailer(
+        new EmailClient(acsConnection), sender, orderOptions, sp.GetRequiredService<ILogger<AcsOrderMailer>>()));
+}
+else
+{
+    builder.Services.AddSingleton<IOrderMailer, LogOnlyOrderMailer>();
+}
+
 builder.Build().Run();
