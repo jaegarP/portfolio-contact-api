@@ -14,8 +14,8 @@ public sealed class AcsOrderMailer(EmailClient client, string sender, OrderOptio
     {
         var content = new EmailContent(OrderEmailTemplate.TeamSubject(o, reference))
         {
-            PlainText = OrderEmailTemplate.TeamPlainText(o, reference),
-            Html = OrderEmailTemplate.TeamHtml(o, reference),
+            PlainText = OrderEmailTemplate.TeamPlainText(o, reference, options.OpsDashboardUrl),
+            Html = OrderEmailTemplate.TeamHtml(o, reference, options.OpsDashboardUrl),
         };
         var message = new EmailMessage(sender, options.NotifyEmail, content);
         if (o.Email.Length > 0) message.ReplyTo.Add(new EmailAddress(o.Email, o.Name));

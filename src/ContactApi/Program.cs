@@ -5,6 +5,7 @@
 using Azure.Communication.Email;
 using Azure.Data.Tables;
 using ContactApi.Core;
+using ContactApi.Core.Ops;
 using ContactApi.Services;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Builder;
@@ -51,6 +52,14 @@ else
 {
     builder.Services.AddSingleton<IEmailNotifier, LogOnlyEmailNotifier>();
 }
+
+// ---- Xolve Ops (/api/ops/...): the team dashboard. Its records live in the "XolveOps" table. ----
+builder.Services.AddSingleton(OpsOptions.From(key => config[key]));
+builder.Services.AddSingleton<IOpsStore>(_ => !string.IsNullOrWhiteSpace(storageConnection)
+    ? new TableOpsStore(new TableClient(storageConnection, config["OpsTableName"] ?? "XolveOps"))
+    : new InMemoryOpsStore());
+builder.Services.AddSingleton<OpsService>();
+builder.Services.AddSingleton<IOpsLeadSink>(sp => sp.GetRequiredService<OpsService>());
 
 // ---- Xolve orders (POST /api/order): same storage and email service, separate inbox and allowed sites. ----
 var orderOptions = OrderOptions.From(key => config[key]);

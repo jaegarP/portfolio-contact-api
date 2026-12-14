@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ContactApi.Core.Models;
+using ContactApi.Core.Ops;
 using Microsoft.Extensions.Logging;
 
 namespace ContactApi.Core;
@@ -24,6 +25,9 @@ public sealed record OrderOptions
 
     public int MaxOrdersPerHour { get; init; } = 5;
 
+    /// <summary>Xolve Ops address, e.g. https://xolve-it.pages.dev/ops/ (adds an "open in Xolve Ops" link to team emails).</summary>
+    public string OpsDashboardUrl { get; init; } = "";
+
     public static OrderOptions From(Func<string, string?> setting) => new()
     {
         AllowedOrigins = (setting("OrderAllowedOrigins") ?? "")
@@ -32,6 +36,7 @@ public sealed record OrderOptions
         ReplyTo = setting("OrderReplyTo") is { Length: > 0 } r ? r : setting("OrderNotifyEmail") ?? "",
         ResponseTime = setting("OrderResponseTime") is { Length: > 0 } t ? t : "within 2 working days",
         MaxOrdersPerHour = int.TryParse(setting("MaxOrdersPerHour"), out var max) ? max : 5,
+        OpsDashboardUrl = setting("OpsDashboardUrl") ?? "",
     };
 
     public bool IsAllowedOrigin(string? origin)
@@ -77,7 +82,8 @@ public sealed class OrderService(
     IOrderMailer mailer,
     OrderOptions options,
     ContactOptions contactOptions,
-    ILogger<OrderService> logger)
+    ILogger<OrderService> logger,
+    IOpsLeadSink? leadSink = null)
 {
     public const long MaxBodyBytes = 64 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -123,6 +129,13 @@ public sealed class OrderService(
             new ContactSubmission(order.Name, order.Email.Length > 0 ? order.Email : order.Phone, OrderEmailTemplate.TeamPlainText(order, reference)),
             ipHash, request.UserAgent, ct);
 
+        // Also file it as a lead in Xolve Ops, so the team can work it from the dashboard.
+        if (leadSink is not null)
+        {
+            try { await leadSink.AddWebsiteLeadAsync(order, reference, ct); }
+            catch (Exception ex) { logger.LogError(ex, "Order {Reference}: could not add it to Xolve Ops; it is still stored and emailed.", reference); }
+        }
+
         try { await mailer.SendToTeamAsync(order, reference, ct); }
         catch (Exception ex) { logger.LogError(ex, "Order {Reference}: team email failed; the order is stored.", reference); }
 
@@ -165,7 +178,7 @@ public static class OrderEmailTemplate
     public static string TeamSubject(OrderSubmission o, string reference) =>
         $"{(o.IsCallback ? "Call-back request" : "New order")}: {o.Service} — {o.Name} [{reference}]";
 
-    public static string TeamPlainText(OrderSubmission o, string reference)
+    public static string TeamPlainText(OrderSubmission o, string reference, string opsUrl = "")
     {
         var sb = new StringBuilder();
         sb.AppendLine(o.IsCallback ? "CALL-BACK REQUEST" : "NEW ORDER / QUOTE REQUEST");
@@ -181,12 +194,13 @@ public static class OrderEmailTemplate
         if (o.Summary.Length > 0) { sb.AppendLine("WHAT THEY NEED"); sb.AppendLine(o.Summary); sb.AppendLine(); }
         if (o.Details.Length > 0) { sb.AppendLine("EXTRA DETAILS"); sb.AppendLine(o.Details); sb.AppendLine(); }
         sb.AppendLine("Reply to this email to answer the customer directly.");
+        if (opsUrl.Length > 0) sb.AppendLine($"Work it in Xolve Ops: {opsUrl.TrimEnd('/')}/#lead/{reference}");
         return sb.ToString();
     }
 
-    public static string TeamHtml(OrderSubmission o, string reference) => $"""
+    public static string TeamHtml(OrderSubmission o, string reference, string opsUrl = "") => $"""
         <div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#0a0a0a">
-          <pre style="font-family:Consolas,monospace;font-size:14px;white-space:pre-wrap">{WebUtility.HtmlEncode(TeamPlainText(o, reference))}</pre>
+          <pre style="font-family:Consolas,monospace;font-size:14px;white-space:pre-wrap">{WebUtility.HtmlEncode(TeamPlainText(o, reference, opsUrl))}</pre>
         </div>
         """;
 
