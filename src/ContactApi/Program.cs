@@ -61,6 +61,14 @@ builder.Services.AddSingleton<IOpsStore>(_ => !string.IsNullOrWhiteSpace(storage
 builder.Services.AddSingleton<OpsService>();
 builder.Services.AddSingleton<IOpsLeadSink>(sp => sp.GetRequiredService<OpsService>());
 
+// ---- Budget Planner user counts (POST /api/budget/hello). Same table; no budget figures are ever sent. ----
+builder.Services.AddSingleton(sp => new BudgetService(sp.GetRequiredService<IOpsStore>())
+{
+    AllowedOrigins = config["BudgetAllowedOrigins"] is { Length: > 0 } bo
+        ? bo.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        : BudgetService.DefaultOrigins,
+});
+
 // ---- Xolve orders (POST /api/order): same storage and email service, separate inbox and allowed sites. ----
 var orderOptions = OrderOptions.From(key => config[key]);
 builder.Services.AddSingleton(orderOptions);

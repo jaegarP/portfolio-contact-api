@@ -80,6 +80,7 @@ public sealed partial class OpsService : IOpsLeadSink
     private readonly ILogger<OpsService> _logger;
     private readonly TimeProvider _clock;
     private readonly OpsTokens _tokens;
+    private int _logSeq;
 
     public OpsService(IOpsStore store, OpsOptions options, ILogger<OpsService> logger, TimeProvider? clock = null)
     {
@@ -126,6 +127,7 @@ public sealed partial class OpsService : IOpsLeadSink
                 (true, _, "me") => Ok(new { me = MeView(me) }),
                 (true, _, "data") => Ok(await DataAsync(me, ct)),
                 (true, _, "log") => Ok(await LogAsync(me, r.Query, ct)),
+                (true, _, "budget") => Ok(await BudgetStatsAsync(me, ct)),
                 (_, true, "me/password") => await ChangeOwnPasswordAsync(me, await BodyAsync<PasswordIn>(r, ct), ct),
                 (_, true, "lead/save") => await SaveLeadAsync(me, await BodyAsync<LeadIn>(r, ct), ct),
                 (_, true, "lead/note") => await AddNoteAsync(me, KLead, await BodyAsync<NoteIn>(r, ct), ct),
@@ -317,6 +319,14 @@ public sealed partial class OpsService : IOpsLeadSink
             payments = payments.OrderByDescending(p => p.Date).ThenByDescending(p => p.RecordedAt),
             expenses = seeMoney ? (await AllAsync<OpsExpense>(KExpense, ct)).OrderByDescending(e => e.Date).ThenByDescending(e => e.RecordedAt).ToList() : [],
         };
+    }
+
+    /// <summary>Budget Planner users: counts, and the people who chose to sign up.</summary>
+    private async Task<object> BudgetStatsAsync(Me me, CancellationToken ct)
+    {
+        Require(me, OpsActions.LeadsView);
+        var docs = await _store.ListAsync(BudgetService.Kind, null, ct);
+        return BudgetService.Stats(docs.Select(d => JsonSerializer.Deserialize<OpsBudgetUser>(d, Json)!).Where(u => u is not null), Now);
     }
 
     private async Task<object> LogAsync(Me me, IReadOnlyDictionary<string, string> query, CancellationToken ct)
@@ -771,7 +781,9 @@ public sealed partial class OpsService : IOpsLeadSink
     private async Task LogAsync(string by, string action, string target, string detail, CancellationToken ct)
     {
         // Newest first: RowKeys sort ascending, so invert the time.
-        var id = $"{DateTimeOffset.MaxValue.Ticks - Now.Ticks:D19}-{Convert.ToHexString(RandomNumberGenerator.GetBytes(3))}";
+        // The sequence keeps entries made in the same instant in the order they happened.
+        var seq = int.MaxValue - Interlocked.Increment(ref _logSeq);
+        var id = $"{DateTimeOffset.MaxValue.Ticks - Now.Ticks:D19}-{seq:D10}-{Convert.ToHexString(RandomNumberGenerator.GetBytes(3))}";
         var entry = new OpsLogEntry { At = Now, By = by, Action = action, Target = target, Detail = Short(detail, 500) };
         await _store.PutAsync(KLog, id, Ser(entry), ct);
     }
