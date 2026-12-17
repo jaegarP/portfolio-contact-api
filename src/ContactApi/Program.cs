@@ -67,6 +67,12 @@ builder.Services.AddSingleton(sp => new BudgetService(sp.GetRequiredService<IOps
     AllowedOrigins = config["BudgetAllowedOrigins"] is { Length: > 0 } bo
         ? bo.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         : BudgetService.DefaultOrigins,
+    // "Continue with Google / Microsoft": public client ids (not secrets). Unset = that button is refused.
+    Verifier = new IdTokenVerifier
+    {
+        GoogleClientId = config["BudgetGoogleClientId"],
+        MicrosoftClientId = config["BudgetMicrosoftClientId"],
+    },
 });
 
 // ---- Xolve orders (POST /api/order): same storage and email service, separate inbox and allowed sites. ----
