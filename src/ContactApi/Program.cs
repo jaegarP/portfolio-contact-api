@@ -73,6 +73,17 @@ builder.Services.AddSingleton(sp => new BudgetService(sp.GetRequiredService<IOps
         GoogleClientId = config["BudgetGoogleClientId"],
         MicrosoftClientId = config["BudgetMicrosoftClientId"],
     },
+    // Xolve accounts: sign-up tickets are signed with a key derived from the Ops secret (never leaves the server).
+    TicketSecret = config["OpsTokenSecret"] is { Length: >= 32 } ots
+        ? System.Security.Cryptography.HMACSHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ots), "budget-ticket"u8.ToArray())
+        : [],
+    // Sign-in codes to people, and a note to the team for each new sign-up.
+    Mailer = !string.IsNullOrWhiteSpace(acsConnection) && !string.IsNullOrWhiteSpace(sender)
+        ? new AcsBudgetMailer(new EmailClient(acsConnection), sender,
+            config["BudgetNotifyEmail"] is { Length: > 0 } bn ? bn : config["OrderNotifyEmail"] ?? "",
+            config["OpsDashboardUrl"] is { Length: > 0 } ou ? ou : "https://xolve-it.pages.dev/ops/",
+            sp.GetRequiredService<ILogger<AcsBudgetMailer>>())
+        : null,
 });
 
 // ---- Xolve orders (POST /api/order): same storage and email service, separate inbox and allowed sites. ----

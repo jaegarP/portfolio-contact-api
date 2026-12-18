@@ -79,13 +79,12 @@ public class BudgetTests
     }
 
     [Fact]
-    public async Task Ops_shows_counts_funnel_and_signed_up_people_to_staff_who_can_see_leads()
+    public async Task Ops_shows_counts_and_funnel_to_staff_who_can_see_leads()
     {
         await Hello(new { id = Id, @event = "open", app = "web", kind = "business", country = "NG" });
         await Hello(new { id = "zzzzzz0123456789zzzz", @event = "open", app = "mac", kind = "personal", country = "GB" });
         await Hello(new { id = Id, @event = "upsell", where = "forecast-danger" });
         await Hello(new { id = Id, @event = "figures" });
-        await Hello(new { id = Id, @event = "signup", name = "Ade Pharmacy", email = "ade@example.com" });
 
         var ops = new OpsService(_store, new OpsOptions { TokenSecret = new string('s', 48), SetupCode = "setup-code-0123456789", AllowedOrigins = ["https://xolve-it.pages.dev"] },
             NullLogger<OpsService>.Instance, _clock);
@@ -102,12 +101,9 @@ public class BudgetTests
         var (status, stats) = await Call("GET", "budget", token: token);
         Assert.Equal(200, status);
         Assert.Equal(2, stats.GetProperty("total").GetInt32());
-        Assert.Equal(1, stats.GetProperty("signedUp").GetInt32());
+        Assert.Equal(0, stats.GetProperty("accounts").GetProperty("total").GetInt32());
         Assert.Equal(1, stats.GetProperty("figuresSent").GetInt32());
         Assert.Equal(1, stats.GetProperty("upsellClickers").GetInt32());
-        var person = stats.GetProperty("people")[0];
-        Assert.Equal("Ade Pharmacy", person.GetProperty("name").GetString());
-        Assert.Equal(1, person.GetProperty("upsellClicks").GetInt32());
 
         var (noLogin, _) = await Call("GET", "budget");
         Assert.Equal(401, noLogin);

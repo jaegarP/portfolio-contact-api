@@ -326,7 +326,10 @@ public sealed partial class OpsService : IOpsLeadSink
     {
         Require(me, OpsActions.LeadsView);
         var docs = await _store.ListAsync(BudgetService.Kind, null, ct);
-        return BudgetService.Stats(docs.Select(d => JsonSerializer.Deserialize<OpsBudgetUser>(d, Json)!).Where(u => u is not null), Now);
+        var accounts = await _store.ListAsync(BudgetService.AccountKind, null, ct);
+        return BudgetService.Stats(
+            docs.Select(d => JsonSerializer.Deserialize<OpsBudgetUser>(d, Json)!).Where(u => u is not null),
+            accounts.Select(d => JsonSerializer.Deserialize<OpsBudgetAccount>(d, Json)!).Where(a => a is not null), Now);
     }
 
     private async Task<object> LogAsync(Me me, IReadOnlyDictionary<string, string> query, CancellationToken ct)
