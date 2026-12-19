@@ -116,6 +116,8 @@ public sealed partial class OpsService : IOpsLeadSink
             if (get && path == "status") return Ok(new { setupNeeded = !await AnyStaffAsync(ct) });
             if (post && path == "setup") return await SetupAsync(await BodyAsync<SetupIn>(r, ct), ct);
             if (post && path == "login") return await LoginAsync(await BodyAsync<LoginIn>(r, ct), ct);
+            if (post && path == "forgot") return await ForgotAsync(await BodyAsync<ForgotIn>(r, ct), ct);
+            if (post && path == "reset") return await ResetAsync(await BodyAsync<ResetIn>(r, ct), ct);
 
             var me = await AuthenticateAsync(r.Authorization, ct);
             if (me is null) return OpsResult.Error(401, "Please sign in again.");
@@ -128,7 +130,9 @@ public sealed partial class OpsService : IOpsLeadSink
                 (true, _, "data") => Ok(await DataAsync(me, ct)),
                 (true, _, "log") => Ok(await LogAsync(me, r.Query, ct)),
                 (true, _, "budget") => Ok(await BudgetStatsAsync(me, ct)),
+                (_, true, "budget/plan") => await SetBudgetPlanAsync(me, await BodyAsync<BudgetPlanIn>(r, ct), ct),
                 (_, true, "me/password") => await ChangeOwnPasswordAsync(me, await BodyAsync<PasswordIn>(r, ct), ct),
+                (_, true, "me/email") => await SetOwnEmailAsync(me, await BodyAsync<EmailIn>(r, ct), ct),
                 (_, true, "lead/save") => await SaveLeadAsync(me, await BodyAsync<LeadIn>(r, ct), ct),
                 (_, true, "lead/note") => await AddNoteAsync(me, KLead, await BodyAsync<NoteIn>(r, ct), ct),
                 (_, true, "lead/convert") => await ConvertLeadAsync(me, await BodyAsync<ConvertIn>(r, ct), ct),
@@ -178,6 +182,7 @@ public sealed partial class OpsService : IOpsLeadSink
         {
             Username = username, DisplayName = display, Level = OpsLevels.Owner,
             PasswordHash = OpsPasswords.Hash(i.Password!), CreatedAt = Now, LastLoginAt = Now,
+            Email = (i.Email ?? "").Trim() is { Length: > 0 and <= 200 } e && EmailRegex().IsMatch(e) ? e : "",
         };
         if (!await _store.AddAsync(KStaff, username, Ser(owner), ct)) return OpsResult.Error(409, "Xolve Ops is already set up.");
         await PutAsync(KSetting, "permissions", new OpsPermissions(), ct);
@@ -268,6 +273,8 @@ public sealed partial class OpsService : IOpsLeadSink
         levelName = OpsLevels.Names[me.Staff.Level],
         can = me.Can.OrderBy(x => x).ToArray(),
         mustChangePassword = me.Staff.MustChangePassword,
+        email = me.Staff.Email,
+        resetByEmail = Mailer is not null,
     };
 
     // =====================================================================
@@ -331,6 +338,33 @@ public sealed partial class OpsService : IOpsLeadSink
             docs.Select(d => JsonSerializer.Deserialize<OpsBudgetUser>(d, Json)!).Where(u => u is not null),
             accounts.Select(d => JsonSerializer.Deserialize<OpsBudgetAccount>(d, Json)!).Where(a => a is not null), Now);
     }
+
+    /// <summary>Budget Plus: after someone pays, set their plan and the date it is paid up to.</summary>
+    private async Task<OpsResult> SetBudgetPlanAsync(Me me, BudgetPlanIn i, CancellationToken ct)
+    {
+        Require(me, OpsActions.MoneyEdit);
+        var plan = (i.Plan ?? "").Trim().ToLowerInvariant();
+        if (!BudgetService.Plans.Contains(plan)) throw new OpsProblem(400, "Choose a plan.");
+        DateTimeOffset? until = null;
+        if (!string.IsNullOrWhiteSpace(i.Until))
+        {
+            if (!DateOnly.TryParseExact(i.Until.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+                throw new OpsProblem(400, "Please give the paid-up date as a date.");
+            until = new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        }
+        if (plan != "free" && until is null) throw new OpsProblem(400, "Please give the date the plan is paid up to.");
+        var id = (i.Id ?? "").Trim();
+        var a = id.Length is > 0 and < 40 ? await GetAsync<OpsBudgetAccount>(BudgetService.AccountKind, id, ct) : null;
+        if (a is null) throw new OpsProblem(404, "That account was not found.");
+        a.Plan = plan;
+        a.PlanUntil = plan == "free" ? null : until;
+        a.PlanSetBy = me.Name;
+        a.PlanSetAt = Now;
+        await PutAsync(BudgetService.AccountKind, a.Id, a, ct);
+        await LogAsync(me.Name, "Set Budget Plus plan", "@" + a.Username, plan == "free" ? "Free" : $"{plan} until {until:yyyy-MM-dd}" + (string.IsNullOrWhiteSpace(i.Note) ? "" : " · " + Line(i.Note, 200)), ct);
+        return Ok(new { ok = true, plan = BudgetService.EffectivePlan(a, Now), planUntil = a.PlanUntil?.ToString("yyyy-MM-dd") });
+    }
+    private sealed class BudgetPlanIn { public string? Id { get; set; } public string? Plan { get; set; } public string? Until { get; set; } public string? Note { get; set; } }
 
     private async Task<object> LogAsync(Me me, IReadOnlyDictionary<string, string> query, CancellationToken ct)
     {
@@ -889,7 +923,7 @@ public sealed partial class OpsService : IOpsLeadSink
     }
 
     // ---- request bodies ----
-    private sealed class SetupIn { public string? Code { get; set; } public string? Username { get; set; } public string? DisplayName { get; set; } public string? Password { get; set; } }
+    private sealed class SetupIn { public string? Code { get; set; } public string? Username { get; set; } public string? DisplayName { get; set; } public string? Password { get; set; } public string? Email { get; set; } }
     private sealed class LoginIn { public string? Username { get; set; } public string? Password { get; set; } }
     private sealed class PasswordIn { public string? Current { get; set; } public string? New { get; set; } }
     private sealed class IdIn { public string? Id { get; set; } }

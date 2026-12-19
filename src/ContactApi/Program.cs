@@ -58,7 +58,13 @@ builder.Services.AddSingleton(OpsOptions.From(key => config[key]));
 builder.Services.AddSingleton<IOpsStore>(_ => !string.IsNullOrWhiteSpace(storageConnection)
     ? new TableOpsStore(new TableClient(storageConnection, config["OpsTableName"] ?? "XolveOps"))
     : new InMemoryOpsStore());
-builder.Services.AddSingleton<OpsService>();
+builder.Services.AddSingleton(sp => new OpsService(sp.GetRequiredService<IOpsStore>(), sp.GetRequiredService<OpsOptions>(), sp.GetRequiredService<ILogger<OpsService>>())
+{
+    // "Forgot your password?" codes by email (needs the email service; otherwise an administrator resets it).
+    Mailer = !string.IsNullOrWhiteSpace(acsConnection) && !string.IsNullOrWhiteSpace(sender)
+        ? new AcsOpsMailer(new EmailClient(acsConnection), sender, sp.GetRequiredService<ILogger<AcsOpsMailer>>())
+        : null,
+});
 builder.Services.AddSingleton<IOpsLeadSink>(sp => sp.GetRequiredService<OpsService>());
 
 // ---- Budget Planner user counts (POST /api/budget/hello). Same table; no budget figures are ever sent. ----

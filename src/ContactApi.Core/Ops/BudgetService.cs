@@ -106,7 +106,7 @@ public sealed partial class BudgetService(IOpsStore store, TimeProvider? clock =
         if (!IsAllowedOrigin(origin)) return OpsResult.Error(403, "Not allowed.");
         if (id is null || !IdPattern().IsMatch(id)) return OpsResult.Error(400, "Bad request.");
         var a = await AccountForInstallAsync(id, ct);
-        return a is null ? new OpsResult(200, new { ok = true, signedUp = false }) : new OpsResult(200, new { ok = true, signedUp = true, account = Public(a) });
+        return a is null ? new OpsResult(200, new { ok = true, signedUp = false }) : new OpsResult(200, new { ok = true, signedUp = true, account = Public(a, _clock.GetUtcNow()) });
     }
 
     public bool IsAllowedOrigin(string? origin) =>
@@ -215,6 +215,8 @@ public sealed partial class BudgetService(IOpsStore store, TimeProvider? clock =
                 new30 = accounts.Count(a => Within(a.CreatedAt, 30)),
                 active7 = accounts.Count(a => Within(a.LastSeen, 7)),
                 tips = accounts.Count(a => a.Tips),
+                paid = accounts.Count(a => EffectivePlan(a, now) != "free"),
+                byPlan = Count(accounts.Select(a => EffectivePlan(a, now))),
                 verified = accounts.Count(a => a.EmailVerified),
                 byProvider = Count(accounts.Select(a => a.Providers.FirstOrDefault())),
                 byRole = Count(accounts.Select(a => a.Role)),
@@ -227,6 +229,7 @@ public sealed partial class BudgetService(IOpsStore store, TimeProvider? clock =
                 return new
                 {
                     a.Id, a.Username, a.Name, a.Email, a.EmailVerified, a.Phone, a.Country, a.Role, a.Heard, a.Tips,
+                    plan = EffectivePlan(a, now), planUntil = a.PlanUntil?.ToString("yyyy-MM-dd"), planSaved = a.Plan,
                     provider = a.Providers.FirstOrDefault() ?? "", a.CreatedAt, a.LastSeen, devices = a.Installs.Count, apps = a.Apps,
                     kind = inst.Select(i => i.Kind).FirstOrDefault(k => k is not null),
                     daysActive = inst.Sum(i => i.DaysActive), monthsTracked = inst.Select(i => i.MonthsTracked).DefaultIfEmpty(0).Max(),

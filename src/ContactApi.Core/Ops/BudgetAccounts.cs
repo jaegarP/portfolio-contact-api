@@ -105,9 +105,16 @@ public sealed partial class BudgetService
 
     private static string IndexDoc(string accountId) => JsonSerializer.Serialize(new Dictionary<string, string> { ["a"] = accountId });
 
-    public static object Public(OpsBudgetAccount a) => new
+    public static readonly string[] Plans = ["free", "personal-plus", "business-plus", "business-pro"];
+
+    /// <summary>The plan that is in force now ("free" once the paid-up date has passed).</summary>
+    public static string EffectivePlan(OpsBudgetAccount a, DateTimeOffset now) =>
+        a.Plan is { } p && p != "free" && Plans.Contains(p) && (a.PlanUntil is null || a.PlanUntil.Value.UtcDateTime.Date >= now.UtcDateTime.Date) ? p : "free";
+
+    public static object Public(OpsBudgetAccount a, DateTimeOffset now) => new
     {
         a.Username, a.Name, a.Email, a.EmailVerified, a.Phone, a.Country, a.Role, a.Heard, a.Tips, provider = a.Providers.FirstOrDefault() ?? "",
+        plan = EffectivePlan(a, now), planUntil = EffectivePlan(a, now) == "free" ? null : a.PlanUntil?.ToString("yyyy-MM-dd"),
     };
 
     /// <summary>Links this install to the account and records that the person used it today.</summary>
@@ -138,7 +145,7 @@ public sealed partial class BudgetService
             if (!a.Providers.Contains(provider)) { a.Providers.Add(provider); await store.PutAsync(SubIndex, Hash(provider + ":" + sub), IndexDoc(a.Id), ct); }
             if (!a.EmailVerified && string.Equals(a.Email, email, StringComparison.OrdinalIgnoreCase)) a.EmailVerified = true;
             await LinkAsync(a, installId, app, ct);
-            return new OpsResult(200, new { ok = true, status = "signedin", account = Public(a) });
+            return new OpsResult(200, new { ok = true, status = "signedin", account = Public(a, _clock.GetUtcNow()) });
         }
         if (TicketSecret.Length < 16) return OpsResult.Error(503, "Sign-up is not available right now.");
         return new OpsResult(200, new { ok = true, status = "new", ticket = IssueTicket(provider, sub, email, name), name, email, provider });
@@ -319,7 +326,7 @@ public sealed partial class BudgetService
             try { await Mailer.NotifyTeamAsync(a, (await store.ListAsync(AccountKind, null, ct)).Count, ct); }
             catch (Exception) { /* the account exists either way; the notice is a courtesy */ }
         }
-        return new OpsResult(200, new { ok = true, status = "created", account = Public(a) });
+        return new OpsResult(200, new { ok = true, status = "created", account = Public(a, _clock.GetUtcNow()) });
     }
 
     /// <summary>The account linked to an install, if any (used by /me).</summary>
@@ -347,4 +354,10 @@ public sealed class OpsBudgetAccount
     public DateTimeOffset LastSeen { get; set; }
     public List<string> Installs { get; set; } = [];
     public List<string> Apps { get; set; } = [];
+    /// <summary>Budget Plus plan: "free", "personal-plus", "business-plus" or "business-pro". Set in Xolve Ops after payment.</summary>
+    public string Plan { get; set; } = "free";
+    /// <summary>Paid up to (inclusive). Null with a paid plan = no end date.</summary>
+    public DateTimeOffset? PlanUntil { get; set; }
+    public string? PlanSetBy { get; set; }
+    public DateTimeOffset? PlanSetAt { get; set; }
 }

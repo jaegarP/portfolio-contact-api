@@ -10,6 +10,7 @@ public static class OrderValidator
     public static readonly IReadOnlyList<string> Services =
     [
         "Financial model", "Ledger Terminal", "Website", "Website Care", "Cloud", "Not sure yet",
+        "Budget Personal Plus", "Budget Business Plus", "Budget Business Pro",
     ];
 
     public const int NameMax = 100;
