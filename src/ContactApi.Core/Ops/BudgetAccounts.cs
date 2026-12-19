@@ -105,7 +105,7 @@ public sealed partial class BudgetService
 
     private static string IndexDoc(string accountId) => JsonSerializer.Serialize(new Dictionary<string, string> { ["a"] = accountId });
 
-    public static readonly string[] Plans = ["free", "personal-plus", "business-plus", "business-pro"];
+    public static readonly string[] Plans = ["free", "personal-plus", "business-plus", "business-pro", "business-pro-growth", "business-pro-premier"];
 
     /// <summary>The plan that is in force now ("free" once the paid-up date has passed).</summary>
     public static string EffectivePlan(OpsBudgetAccount a, DateTimeOffset now) =>
@@ -354,7 +354,7 @@ public sealed class OpsBudgetAccount
     public DateTimeOffset LastSeen { get; set; }
     public List<string> Installs { get; set; } = [];
     public List<string> Apps { get; set; } = [];
-    /// <summary>Budget Plus plan: "free", "personal-plus", "business-plus" or "business-pro". Set in Xolve Ops after payment.</summary>
+    /// <summary>Budget Plus plan: free, personal-plus, business-plus, or business-pro / business-pro-growth / business-pro-premier (Pro tiers include financial models). Set in Xolve Ops after payment.</summary>
     public string Plan { get; set; } = "free";
     /// <summary>Paid up to (inclusive). Null with a paid plan = no end date.</summary>
     public DateTimeOffset? PlanUntil { get; set; }

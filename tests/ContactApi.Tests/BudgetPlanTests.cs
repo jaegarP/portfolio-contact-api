@@ -58,6 +58,8 @@ public class BudgetPlanTests
         Assert.Equal(400, (await Ops("POST", "budget/plan", new { id, plan = "business-plus" }, owner)).Status);        // needs a paid-up date
         Assert.Equal(400, (await Ops("POST", "budget/plan", new { id, plan = "gold", until = "2027-01-18" }, owner)).Status);
         Assert.Equal(404, (await Ops("POST", "budget/plan", new { id = "nope", plan = "business-plus", until = "2027-01-18" }, owner)).Status);
+        Assert.Equal(200, (await Ops("POST", "budget/plan", new { id, plan = "business-pro-premier", until = "2027-01-18" }, owner)).Status);
+        Assert.Equal("business-pro-premier", (await Me()).GetProperty("plan").GetString());
         Assert.Equal(200, (await Ops("POST", "budget/plan", new { id, plan = "business-plus", until = "2027-01-18", note = "Paid by transfer" }, owner)).Status);
 
         var me = await Me();
