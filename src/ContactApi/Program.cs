@@ -68,8 +68,18 @@ builder.Services.AddSingleton(sp => new OpsService(sp.GetRequiredService<IOpsSto
 builder.Services.AddSingleton<IOpsLeadSink>(sp => sp.GetRequiredService<OpsService>());
 
 // ---- Budget Planner user counts (POST /api/budget/hello). Same table; no budget figures are ever sent. ----
+var budgetMailer = (IServiceProvider sp) => !string.IsNullOrWhiteSpace(acsConnection) && !string.IsNullOrWhiteSpace(sender)
+    ? new AcsBudgetMailer(new EmailClient(acsConnection), sender,
+        config["BudgetNotifyEmail"] is { Length: > 0 } bn ? bn : config["OrderNotifyEmail"] ?? "",
+        config["OpsDashboardUrl"] is { Length: > 0 } ou ? ou : "https://xolve-it.pages.dev/ops/",
+        sp.GetRequiredService<ILogger<AcsBudgetMailer>>())
+    : null;
 builder.Services.AddSingleton(sp => new BudgetService(sp.GetRequiredService<IOpsStore>())
 {
+    // Paying for Budget Plus online. Unset key = "Pay now" is hidden and people ask for an invoice instead.
+    Payments = config["PaystackSecretKey"] is { Length: > 20 } psk ? new PaystackGateway(psk, sp.GetRequiredService<ILogger<PaystackGateway>>()) : null,
+    PayCallbackUrl = config["BudgetPayCallbackUrl"] is { Length: > 0 } pcu ? pcu : "https://xolve-it.pages.dev/budget/?paid=1",
+    PayNotifier = budgetMailer(sp),
     AllowedOrigins = config["BudgetAllowedOrigins"] is { Length: > 0 } bo
         ? bo.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         : BudgetService.DefaultOrigins,
@@ -84,12 +94,7 @@ builder.Services.AddSingleton(sp => new BudgetService(sp.GetRequiredService<IOps
         ? System.Security.Cryptography.HMACSHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ots), "budget-ticket"u8.ToArray())
         : [],
     // Sign-in codes to people, and a note to the team for each new sign-up.
-    Mailer = !string.IsNullOrWhiteSpace(acsConnection) && !string.IsNullOrWhiteSpace(sender)
-        ? new AcsBudgetMailer(new EmailClient(acsConnection), sender,
-            config["BudgetNotifyEmail"] is { Length: > 0 } bn ? bn : config["OrderNotifyEmail"] ?? "",
-            config["OpsDashboardUrl"] is { Length: > 0 } ou ? ou : "https://xolve-it.pages.dev/ops/",
-            sp.GetRequiredService<ILogger<AcsBudgetMailer>>())
-        : null,
+    Mailer = budgetMailer(sp),
 });
 
 // ---- Xolve orders (POST /api/order): same storage and email service, separate inbox and allowed sites. ----

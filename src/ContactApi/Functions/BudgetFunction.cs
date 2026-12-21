@@ -13,6 +13,8 @@ namespace ContactApi.Functions;
 /// - GET username?u=: is a username free?
 /// - POST account: create the Xolve account (username + profile).
 /// - GET me?id=: the Windows/Mac app asking whether its owner finished signing up in the browser.
+/// - POST pay/start, GET pay/verify?ref=, POST pay/webhook: paying for Budget Plus online (Paystack).
+/// - GET vault?id=, POST vault, POST vault/delete: the encrypted backup for Backup and sync.
 /// </summary>
 public sealed class BudgetFunction(BudgetService service)
 {
@@ -59,4 +61,37 @@ public sealed class BudgetFunction(BudgetService service)
     public async Task<IActionResult> Me(
         [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "budget/me")] HttpRequest req, CancellationToken ct) =>
         Reply(req, await service.MeAsync(Origin(req), req.Query["id"].ToString(), ct));
+    [Function("budgetPayStart")]
+    public async Task<IActionResult> PayStart(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", "options", Route = "budget/pay/start")] HttpRequest req, CancellationToken ct) =>
+        HttpMethods.IsOptions(req.Method) ? new NoContentResult() : Reply(req, await service.PayStartAsync(Origin(req), req.ContentLength, req.Body, ct));
+
+    [Function("budgetPayVerify")]
+    public async Task<IActionResult> PayVerify(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "budget/pay/verify")] HttpRequest req, CancellationToken ct) =>
+        Reply(req, await service.PayVerifyAsync(Origin(req), req.Query["ref"].ToString(), ct));
+
+    /// <summary>Paystack calls this server to server; the body's signature is what proves it.</summary>
+    [Function("budgetPayWebhook")]
+    public async Task<IActionResult> PayWebhook(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "budget/pay/webhook")] HttpRequest req, CancellationToken ct)
+    {
+        if (req.ContentLength is > 256 * 1024) return new StatusCodeResult(413);
+        using var ms = new MemoryStream();
+        await req.Body.CopyToAsync(ms, ct);
+        if (ms.Length > 256 * 1024) return new StatusCodeResult(413);
+        return Reply(req, await service.PayWebhookAsync(ms.ToArray(), req.Headers["x-paystack-signature"].ToString(), ct));
+    }
+
+    [Function("budgetVault")]
+    public async Task<IActionResult> Vault(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "options", Route = "budget/vault")] HttpRequest req, CancellationToken ct) =>
+        HttpMethods.IsOptions(req.Method) ? new NoContentResult()
+        : HttpMethods.IsGet(req.Method) ? Reply(req, await service.VaultGetAsync(Origin(req), req.Query["id"].ToString(), req.Query["meta"] == "1", ct))
+        : Reply(req, await service.VaultSaveAsync(Origin(req), req.ContentLength, req.Body, ct));
+
+    [Function("budgetVaultDelete")]
+    public async Task<IActionResult> VaultDelete(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "post", "options", Route = "budget/vault/delete")] HttpRequest req, CancellationToken ct) =>
+        HttpMethods.IsOptions(req.Method) ? new NoContentResult() : Reply(req, await service.VaultDeleteAsync(Origin(req), req.ContentLength, req.Body, ct));
 }

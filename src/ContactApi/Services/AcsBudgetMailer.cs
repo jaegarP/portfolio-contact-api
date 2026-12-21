@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace ContactApi.Services;
 
 /// <summary>Budget Planner account emails through Azure Communication Services.</summary>
-public sealed class AcsBudgetMailer(EmailClient client, string sender, string teamEmail, string opsUrl, ILogger<AcsBudgetMailer> logger) : IBudgetMailer
+public sealed class AcsBudgetMailer(EmailClient client, string sender, string teamEmail, string opsUrl, ILogger<AcsBudgetMailer> logger) : IBudgetMailer, IBudgetPayNotifier
 {
     public async Task SendCodeAsync(string email, string code, CancellationToken ct)
     {
@@ -53,5 +53,30 @@ public sealed class AcsBudgetMailer(EmailClient client, string sender, string te
         };
         var op = await client.SendAsync(WaitUntil.Started, new EmailMessage(sender, teamEmail, content), ct);
         logger.LogInformation("New budget sign-up notice sent, operation {OperationId}", op.Id);
+    }
+    public async Task NotifyPaymentAsync(OpsBudgetAccount a, OpsBudgetPayment p, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(teamEmail)) return;
+        string E(string? s) => WebUtility.HtmlEncode(s ?? "");
+        var amount = $"NGN {p.AmountMinor / 100m:N0}";
+        var rows = new (string, string)[]
+        {
+            ("Username", "@" + a.Username), ("Name", a.Name), ("Email", a.Email), ("Plan", p.Plan), ("Paid for", p.Cycle == "year" ? "1 year" : "1 month"),
+            ("Amount", amount), ("Paid up to", p.Until ?? ""), ("Reference", p.Reference), ("App", p.App ?? ""),
+        };
+        var content = new EmailContent($"Paid: @{a.Username} {p.Plan} ({amount})")
+        {
+            PlainText = string.Join("\n", rows.Where(r => r.Item2.Length > 0).Select(r => $"{r.Item1}: {r.Item2}")) + $"\n\nThe plan was switched on automatically. All accounts: {opsUrl}#planner",
+            Html = $"""
+                <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;color:#0A0A0A">
+                  <h2 style="margin:0 0 6px">💳 Budget Plus payment</h2>
+                  <p style="margin:0 0 10px;color:#5B6470">The plan was switched on automatically. Paystack has sent the customer a receipt.</p>
+                  <table style="border-collapse:collapse;font-size:14px">{string.Concat(rows.Where(r => r.Item2.Length > 0).Select(r => $"<tr><td style=\"padding:4px 14px 4px 0;color:#5B6470\">{E(r.Item1)}</td><td style=\"padding:4px 0\"><b>{E(r.Item2)}</b></td></tr>"))}</table>
+                  <p style="margin-top:16px"><a href="{E(opsUrl)}#planner">Open Xolve Ops</a></p>
+                </div>
+                """,
+        };
+        var op = await client.SendAsync(WaitUntil.Started, new EmailMessage(sender, teamEmail, content), ct);
+        logger.LogInformation("Budget payment notice sent, operation {OperationId}", op.Id);
     }
 }

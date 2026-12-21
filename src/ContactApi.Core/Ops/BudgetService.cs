@@ -68,18 +68,21 @@ public sealed partial class BudgetService(IOpsStore store, TimeProvider? clock =
         public bool? Tips { get; set; }
     }
 
-    private static async Task<(T? Value, OpsResult? Error)> ReadAsync<T>(long? length, Stream body, CancellationToken ct) where T : class
+    private static Task<(T? Value, OpsResult? Error)> ReadAsync<T>(long? length, Stream body, CancellationToken ct) where T : class =>
+        ReadAsync<T>(length, body, MaxBodyBytes * 4, ct);
+
+    private static async Task<(T? Value, OpsResult? Error)> ReadAsync<T>(long? length, Stream body, int max, CancellationToken ct) where T : class
     {
-        if (length is > MaxBodyBytes * 4) return (null, OpsResult.Error(413, "Too large."));
+        if (length is { } len && len > max) return (null, OpsResult.Error(413, "Too large."));
         try
         {
             using var limited = new MemoryStream();
-            var buffer = new byte[1024];
+            var buffer = new byte[16384];
             int read;
             while ((read = await body.ReadAsync(buffer, ct)) > 0)
             {
                 limited.Write(buffer, 0, read);
-                if (limited.Length > MaxBodyBytes * 4) return (null, OpsResult.Error(413, "Too large."));
+                if (limited.Length > max) return (null, OpsResult.Error(413, "Too large."));
             }
             return (JsonSerializer.Deserialize<T>(limited.ToArray(), Json), null);
         }
@@ -106,7 +109,8 @@ public sealed partial class BudgetService(IOpsStore store, TimeProvider? clock =
         if (!IsAllowedOrigin(origin)) return OpsResult.Error(403, "Not allowed.");
         if (id is null || !IdPattern().IsMatch(id)) return OpsResult.Error(400, "Bad request.");
         var a = await AccountForInstallAsync(id, ct);
-        return a is null ? new OpsResult(200, new { ok = true, signedUp = false }) : new OpsResult(200, new { ok = true, signedUp = true, account = Public(a, _clock.GetUtcNow()) });
+        return a is null ? new OpsResult(200, new { ok = true, signedUp = false })
+            : new OpsResult(200, new { ok = true, signedUp = true, account = Public(a, _clock.GetUtcNow()), payOnline = Payments is not null });
     }
 
     public bool IsAllowedOrigin(string? origin) =>
