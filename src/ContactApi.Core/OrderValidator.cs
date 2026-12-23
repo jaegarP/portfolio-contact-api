@@ -10,7 +10,7 @@ public static class OrderValidator
     public static readonly IReadOnlyList<string> Services =
     [
         "Financial model", "Ledger Terminal", "Website", "Website Care", "Cloud", "E-Invoicing and Tax Set-up", "Not sure yet",
-        "Budget Personal Plus", "Budget Business Plus", "Budget Business Pro", "Budget Business Pro Growth", "Budget Business Pro Premier",
+        "Invoice Plus", "Budget Personal Plus", "Budget Business Plus", "Budget Business Pro", "Budget Business Pro Growth", "Budget Business Pro Premier",
     ];
 
     public const int NameMax = 100;
