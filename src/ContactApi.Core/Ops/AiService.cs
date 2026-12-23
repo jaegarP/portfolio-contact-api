@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace ContactApi.Core.Ops;
 
@@ -12,12 +13,19 @@ public sealed record AiAsk(string System, string User, string Schema, int MaxTok
 /// <summary>Usd is what the call cost, worked out from the tokens used.</summary>
 public sealed record AiReply(AiOutcome Outcome, string? Json, decimal Usd);
 
-/// <summary>The AI model (Claude in production, a fake in tests).</summary>
+/// <summary>The AI model (Gemini or Claude in production, a fake in tests).</summary>
 public interface IAiModel
 {
     Task<AiReply> AskAsync(AiAsk ask, CancellationToken ct);
     /// <summary>The most this call could cost. Held against the day's limit while it runs, so the limit can't be passed.</summary>
     decimal MostUsd(AiAsk ask);
+    /// <summary>"gemini" or "claude", so the pages can say who reads what people type.</summary>
+    string Name => "claude";
+    /// <summary>
+    /// True when the AI company may read and learn from what is sent (Gemini's free use). Then people's private records are never sent:
+    /// no bank statement lines and no enquiries from Xolve Ops, long numbers and emails are taken out, and it isn't offered where that isn't allowed.
+    /// </summary>
+    bool Shared => false;
 }
 
 public sealed class AiOptions
@@ -37,6 +45,10 @@ public sealed class AiInput
 {
     public string? Id { get; set; }
     public string? Task { get; set; }
+    /// <summary>Which version of the page's AI script is asking. 2 and later know how to say who reads what is typed, and leave names out.</summary>
+    public int V { get; set; }
+    /// <summary>The visitor's country as two letters, or "EU" when only a European clock is known.</summary>
+    public string? Cc { get; set; }
     /// <summary>The person's own words.</summary>
     public string? Text { get; set; }
     /// <summary>Figures or facts the page already knows, as short lines of text.</summary>
@@ -58,7 +70,7 @@ public sealed class AiInput
 /// Order of checks: the job exists → its input is sensible → the person has help left → the day's budget has room → ask.
 /// Text and replies are not stored or logged; only counts and cost are.
 /// </summary>
-public sealed class AiService(IOpsStore store, IAiModel? model, AiOptions options, TimeProvider? clock = null)
+public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOptions options, TimeProvider? clock = null)
 {
     public const string UseKind = "aiuse", DayKind = "aiday";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -67,6 +79,20 @@ public sealed class AiService(IOpsStore store, IAiModel? model, AiOptions option
     private readonly ConcurrentDictionary<string, int> _visitors = new();
 
     public bool On => model is not null;
+    public string Name => model?.Name ?? "";
+    public bool Shared => model?.Shared ?? false;
+
+    // The EEA, the UK and Switzerland: Google's terms allow only paid use there.
+    private static readonly HashSet<string> PaidOnly = ["EU", "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "LI", "NO", "CH", "GB"];
+
+    /// <summary>May this page and person be offered AI help?</summary>
+    public bool OfferedTo(int version, params string?[] countries) =>
+        On && (!Shared || version >= 2 && !countries.Any(c => c is not null && PaidOnly.Contains(c.Trim().ToUpperInvariant())));
+
+    [GeneratedRegex(@"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")] private static partial Regex Emails();
+    // Phone, account and card numbers: ten or more digits, however they are spaced. Amounts written with commas are left alone.
+    [GeneratedRegex(@"(?<![\d,.])\+?\d(?:[ \-]?\d){9,}(?!,?\d)")] private static partial Regex LongNumbers();
+    private string Private(string? s) => !Shared || s is null ? s ?? "" : LongNumbers().Replace(Emails().Replace(s, "(email)"), "(number)");
 
     private const string House = """
         You help people using Xolve, a company that makes simple money and business tools. Many users are new to computers or run small shops.
@@ -90,7 +116,7 @@ public sealed class AiService(IOpsStore store, IAiModel? model, AiOptions option
 
         ["remind"] = new("""
             Write a WhatsApp message from the seller to their customer about the invoice in the facts, in the tone asked for.
-            Two to four short sentences. Greet the customer by name if it is known. Mention the invoice number, the amount and the due date.
+            Two to four short sentences. Greet the customer by name if it is known; if the name is given as [NAME], write [NAME] exactly as it is. Mention the invoice number, the amount and the due date.
             Never threaten, shame, or mention lawyers, police or credit records. Do not write bank details; the app adds them below your message.
             """, """{"type":"object","properties":{"message":{"type":"string"}},"required":["message"],"additionalProperties":false}""", NeedsText: false),
 
@@ -107,7 +133,8 @@ public sealed class AiService(IOpsStore store, IAiModel? model, AiOptions option
             """, """{"type":"object","properties":{"matches":{"type":"array","items":{"type":"object","properties":{"n":{"type":"integer"},"category":{"type":"string"}},"required":["n","category"],"additionalProperties":false}}},"required":["matches"],"additionalProperties":false}""", MaxText: 6000, MaxTokens: 5000),
 
         ["ask"] = new("""
-            Answer the person's question about their own budget, using the figures in the facts. Lead with the answer in one or two sentences, using their real amounts.
+            Answer the person's question about their own budget, using the figures in the facts. Lead with the answer in one or two sentences, using their real figures.
+            If the figures are percentages, answer in percentages and never guess at amounts.
             Then give up to three small steps they could take. If the figures can't answer it, say what is missing.
             This is general budgeting help. Do not recommend particular investments, shares, coins, lenders or companies, and do not give legal or tax rulings:
             for those, say a licensed adviser should confirm.
@@ -170,6 +197,10 @@ public sealed class AiService(IOpsStore store, IAiModel? model, AiOptions option
     public async Task<OpsResult> PublicAsync(AiInput? i, OpsBudgetAccount? account, string visitorKey, CancellationToken ct)
     {
         if (model is null) return OpsResult.Error(503, "AI help isn't switched on yet.");
+        if (!OfferedTo(i?.V ?? 0, i?.Cc, account?.Country)) return OpsResult.Error(403, "AI help isn't available here. Everything else works as usual.");
+        // "match" is names from a budget file; "sort" is lines from a bank statement, which often name other people.
+        if (i?.Task == "match") i.Task = "sort";
+        else if (i?.Task == "sort" && Shared) return OpsResult.Error(403, "Bank statement lines aren't sent to AI, to keep them private.");
         if (i?.Task is null || i.Task == "reply" || !Jobs.TryGetValue(i.Task, out var job)) return OpsResult.Error(400, "Bad request.");
         if (account is null && !job.Visitors) return OpsResult.Error(401, "Sign in to your free Xolve account to use AI help.");
         if (Problem(i, job) is { } p) return OpsResult.Error(400, p);
@@ -218,7 +249,7 @@ public sealed class AiService(IOpsStore store, IAiModel? model, AiOptions option
     /// <summary>For signed-in staff in Xolve Ops: a draft reply to an enquiry.</summary>
     public async Task<string?> DraftReplyAsync(string service, string enquiry, CancellationToken ct)
     {
-        if (model is null || string.IsNullOrWhiteSpace(enquiry)) return null;
+        if (model is null || Shared || string.IsNullOrWhiteSpace(enquiry)) return null;
         var (r, _) = await RunAsync(new AiInput { Task = "reply", Text = enquiry.Length > 5000 ? enquiry[..5000] : enquiry, Facts = "Service: " + service }, Jobs["reply"], false, ct);
         return r is Dictionary<string, object> d ? (string)d["message"] : null;
     }
@@ -249,7 +280,7 @@ public sealed class AiService(IOpsStore store, IAiModel? model, AiOptions option
         switch (reply.Outcome)
         {
             case AiOutcome.Refused: return (OpsResult.Error(422, "AI help can't answer that one. Try asking in a different way, or talk to us."), true);
-            case AiOutcome.Busy: return (OpsResult.Error(503, "AI help is busy right now. Please try again in a minute."), false);
+            case AiOutcome.Busy: return (OpsResult.Error(503, "AI help is busy right now. Please try again in a little while."), false);
             case AiOutcome.Failed: return (null, false);
         }
         try { var clean = Clean(i, reply.Json!); return (clean, clean is not null); }
@@ -282,8 +313,8 @@ public sealed class AiService(IOpsStore store, IAiModel? model, AiOptions option
         if (i.Currency is { Length: 3 } c && c.All(char.IsAsciiLetterUpper)) f.Append("Currency: ").AppendLine(c);
         if (i.Task == "remind") f.Append("Tone: ").AppendLine(i.Tone is "firm" or "thanks" ? (i.Tone == "firm" ? "polite but firm" : "a warm thank-you, because it has been paid") : "friendly");
         if (i.Cats is { Count: > 0 }) f.Append("Categories: ").AppendLine(string.Join(" | ", i.Cats.Select(Safe)));
-        if (!string.IsNullOrWhiteSpace(i.Facts)) f.AppendLine(Safe(i.Facts));
-        var words = i.Task == "sort" ? string.Join("\n", i.Items!.Select((x, n) => $"{n + 1}. {Safe(x)}")) : Safe(i.Text);
+        if (!string.IsNullOrWhiteSpace(i.Facts)) f.AppendLine(Safe(Private(i.Facts)));
+        var words = i.Task == "sort" ? string.Join("\n", i.Items!.Select((x, n) => $"{n + 1}. {Safe(Private(x))}")) : Safe(Private(i.Text));
         return $"<facts>\n{f.ToString().Trim()}\n</facts>\n<words>\n{words}\n</words>";
     }
 

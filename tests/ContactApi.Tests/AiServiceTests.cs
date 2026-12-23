@@ -19,6 +19,8 @@ public class AiServiceTests
     {
         public List<AiAsk> Asked { get; } = [];
         public AiReply Next { get; set; } = new(AiOutcome.Ok, "{}", 0.01m);
+        public bool Shared { get; set; }
+        public string Name => Shared ? "gemini" : "claude";
         public decimal MostUsd(AiAsk ask) => 0.05m;
         public Task<AiReply> AskAsync(AiAsk ask, CancellationToken ct) { Asked.Add(ask); return Task.FromResult(Next); }
     }
@@ -143,6 +145,42 @@ public class AiServiceTests
         Assert.Equal(98, J(await b.AiStatusAsync(Site, Install, CancellationToken.None)).GetProperty("left").GetInt32()); // not counted against them
         _clock.Now = _clock.Now.AddDays(1);
         Assert.Equal(200, (await Ask(b, q)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_free_AI_that_learns_from_what_it_reads_never_gets_private_records()
+    {
+        _ai.Shared = true;
+        var b = Budget();
+        await SignUp(b);
+        var on = J(await b.AiStatusAsync(Site, Install, CancellationToken.None, 2, "NG"));
+        Assert.True(on.GetProperty("on").GetBoolean());
+        Assert.True(on.GetProperty("shared").GetBoolean());
+        Assert.Equal("gemini", on.GetProperty("by").GetString());
+        // older pages (which name another AI) and places where only paid use is allowed
+        Assert.False(J(await b.AiStatusAsync(Site, Install, CancellationToken.None)).GetProperty("on").GetBoolean());
+        foreach (var cc in new[] { "GB", "de", "CH", "EU" })
+        {
+            Assert.False(J(await b.AiStatusAsync(Site, Install, CancellationToken.None, 2, cc)).GetProperty("on").GetBoolean());
+            Assert.Equal(403, (await Ask(b, new { v = 2, cc, task = "guide", text = "I need invoices" })).StatusCode);
+        }
+        Assert.Equal(403, (await Ask(b, new { task = "guide", text = "I need invoices" })).StatusCode);
+        // bank statement lines and customers' enquiries
+        Assert.Equal(403, (await Ask(b, new { v = 2, cc = "NG", id = Install, task = "sort", items = new[] { "TRF TO MUSA" }, cats = new[] { "Food" } })).StatusCode);
+        Assert.Null(await b.Ai!.DraftReplyAsync("Website", "I sell cakes", CancellationToken.None));
+        Assert.Empty(_ai.Asked);
+
+        Reply(new { matches = new object[] { new { n = 1, category = "Food" } } });
+        var m = await Ask(b, new { v = 2, cc = "NG", id = Install, task = "match", items = new[] { "Rice" }, cats = new[] { "Food" } });
+        Assert.Equal("Food", J(m).GetProperty("result").GetProperty("cats")[0].GetString());
+
+        Reply(new { summary = "I need a site.", question = "" });
+        Assert.Equal(200, (await Ask(b, new { v = 2, cc = "", task = "word", text = "site, call 0803 123 4567 or a.b@c.com, acct 0123456789, budget 1,500,000 or 250000", facts = "Service: Website" })).StatusCode);
+        var sent = _ai.Asked[^1].User;
+        Assert.DoesNotContain("0803", sent);
+        Assert.DoesNotContain("0123456789", sent);
+        Assert.DoesNotContain("a.b@c.com", sent);
+        Assert.Contains("1,500,000 or 250000", sent);
     }
 
     [Fact]

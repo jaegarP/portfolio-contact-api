@@ -88,7 +88,8 @@ public sealed class BudgetFunction(BudgetService service)
     public async Task<IActionResult> Ai(
         [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "options", Route = "budget/ai")] HttpRequest req, CancellationToken ct) =>
         HttpMethods.IsOptions(req.Method) ? new NoContentResult()
-        : HttpMethods.IsGet(req.Method) ? Reply(req, await service.AiStatusAsync(Origin(req), req.Query["id"].ToString(), ct))
+        : HttpMethods.IsGet(req.Method) ? Reply(req, await service.AiStatusAsync(Origin(req), req.Query["id"].ToString(), ct,
+            int.TryParse(req.Query["v"].ToString(), out var v) ? v : 0, req.Query["cc"].ToString()))
         : Reply(req, await service.AiAskAsync(Origin(req),
             ContactApi.Core.ContactService.ResolveClientIp(req.Headers["X-Forwarded-For"].ToString(), req.HttpContext.Connection.RemoteIpAddress?.ToString()) ?? "unknown",
             req.ContentLength, req.Body, ct));

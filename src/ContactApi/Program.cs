@@ -55,7 +55,10 @@ else
 
 // ---- AI help (/api/budget/ai and draft replies in Xolve Ops). Unset key = every AI button on the site stays hidden. ----
 builder.Services.AddSingleton(sp => new AiService(sp.GetRequiredService<IOpsStore>(),
-    config["AnthropicApiKey"] is { Length: > 20 } aik ? new ClaudeGateway(aik.Trim(), config["AiModel"], sp.GetRequiredService<ILogger<ClaudeGateway>>()) : null,
+    // Gemini if its key is set (free, with the limits described in GeminiGateway), otherwise Claude if that key is set.
+    config["GeminiApiKey"] is { Length: > 20 } gk ? new GeminiGateway(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, gk.Trim(), config["GeminiModel"],
+        string.Equals(config["GeminiPaid"], "true", StringComparison.OrdinalIgnoreCase), sp.GetRequiredService<ILogger<GeminiGateway>>())
+    : config["AnthropicApiKey"] is { Length: > 20 } aik ? new ClaudeGateway(aik.Trim(), config["AiModel"], sp.GetRequiredService<ILogger<ClaudeGateway>>()) : null,
     new AiOptions
     {
         // The most all AI help together may cost in one day, in US dollars.

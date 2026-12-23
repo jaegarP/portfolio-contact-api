@@ -9,12 +9,13 @@ public sealed partial class BudgetService
     public AiService? Ai { get; init; }
 
     /// <summary>Is AI help on, and how many helps does this person have left this month?</summary>
-    public async Task<OpsResult> AiStatusAsync(string? origin, string? id, CancellationToken ct)
+    public async Task<OpsResult> AiStatusAsync(string? origin, string? id, CancellationToken ct, int version = 0, string? country = null)
     {
         if (!IsAllowedOrigin(origin)) return OpsResult.Error(403, "Not allowed.");
         if (Ai is not { On: true }) return new OpsResult(200, new { ok = true, on = false });
         var a = id is not null && IdPattern().IsMatch(id) ? await AccountForInstallAsync(id, ct) : null;
-        return new OpsResult(200, new { ok = true, on = true, signedIn = a is not null, left = a is null ? (int?)null : await Ai.LeftAsync(a, ct) });
+        if (!Ai.OfferedTo(version, country, a?.Country)) return new OpsResult(200, new { ok = true, on = false });
+        return new OpsResult(200, new { ok = true, on = true, by = Ai.Name, shared = Ai.Shared, signedIn = a is not null, left = a is null ? (int?)null : await Ai.LeftAsync(a, ct) });
     }
 
     public async Task<OpsResult> AiAskAsync(string? origin, string clientIp, long? length, Stream body, CancellationToken ct)

@@ -377,6 +377,7 @@ public sealed partial class OpsService : IOpsLeadSink
     {
         Require(me, OpsActions.LeadsEdit);
         if (Ai is not { On: true }) throw new OpsProblem(503, "AI help isn't switched on yet.");
+        if (Ai.Shared) throw new OpsProblem(403, "Draft replies are off, because the free AI may not be sent a customer's enquiry.");
         var l = await GetAsync<OpsLead>(KLead, (i.Id ?? "").Trim(), ct) ?? throw new OpsProblem(404, "That lead was not found.");
         var text = await Ai.DraftReplyAsync(l.Service, $"First name: {l.Name.Split(' ')[0]}\n{l.Summary}\n{l.Details}", ct);
         return text is null ? OpsResult.Error(502, "No draft this time. Please try again, or write your own.") : Ok(new { ok = true, message = text });
