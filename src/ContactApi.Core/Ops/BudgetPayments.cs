@@ -63,12 +63,22 @@ public sealed partial class BudgetService
         ["business-pro"] = (5_000_00, 60_000_00),
         ["business-pro-growth"] = (10_000_00, 120_000_00),
         ["business-pro-premier"] = (20_000_00, 240_000_00),
+        [InvoicePlan] = (1_500_00, 15_000_00),
     };
+
+    /// <summary>
+    /// Invoice Plus: an add-on with its own paid-up date, so buying it never replaces a budget plan (or the other way round).
+    /// Business Plus and every Business Pro plan already include it.
+    /// </summary>
+    public const string InvoicePlan = "invoice-plus";
+    public static bool HasInvoicePlus(OpsBudgetAccount a, DateTimeOffset now) =>
+        EffectivePlan(a, now).StartsWith("business-", StringComparison.Ordinal) || a.InvoicesUntil is { } u && u.UtcDateTime.Date >= now.UtcDateTime.Date;
 
     /// <summary>Null = online payment is off and the planner falls back to "ask for an invoice".</summary>
     public IPaymentGateway? Payments { get; init; }
     /// <summary>Where the provider sends people after paying. It adds ?trxref=…&amp;reference=….</summary>
     public string PayCallbackUrl { get; init; } = "https://xolve-it.pages.dev/budget/?paid=1";
+    public string InvoicePayCallbackUrl { get; init; } = "https://xolve-it.pages.dev/invoices/?paid=1";
     public IBudgetPayNotifier? PayNotifier { get; init; }
 
     private const int MaxPaymentsPerHour = 300;
@@ -113,7 +123,7 @@ public sealed partial class BudgetService
         };
         var meta = new Dictionary<string, string> { ["account"] = a.Id, ["username"] = a.Username, ["plan"] = p.Plan, ["cycle"] = cycle };
         PaymentStart started;
-        try { started = await Payments.StartAsync(new PaymentRequest(email, p.AmountMinor, p.Currency, p.Reference, PayCallbackUrl, meta), ct); }
+        try { started = await Payments.StartAsync(new PaymentRequest(email, p.AmountMinor, p.Currency, p.Reference, p.Plan == InvoicePlan ? InvoicePayCallbackUrl : PayCallbackUrl, meta), ct); }
         catch (Exception) { return OpsResult.Error(502, "The payment page didn't open. Please try again."); }
         if (!started.Ok || string.IsNullOrEmpty(started.CheckoutUrl)) return OpsResult.Error(502, started.Error ?? "The payment page didn't open. Please try again.");
 
@@ -186,13 +196,18 @@ public sealed partial class BudgetService
         var a = await AccountAsync(p.AccountId, ct);
         if (a is not null)
         {
-            var current = EffectivePlan(a, now);
-            var from = current == p.Plan && a.PlanUntil is { } u && u.UtcDateTime.Date >= today ? u.UtcDateTime.Date : today;
+            var addOn = p.Plan == InvoicePlan;
+            var paidTo = addOn ? a.InvoicesUntil : EffectivePlan(a, now) == p.Plan ? a.PlanUntil : null;
+            var from = paidTo is { } u && u.UtcDateTime.Date >= today ? u.UtcDateTime.Date : today;
             var until = p.Cycle == "year" ? from.AddYears(1) : from.AddMonths(1);
-            a.Plan = p.Plan;
-            a.PlanUntil = new DateTimeOffset(until, TimeSpan.Zero);
-            a.PlanSetBy = "paystack";
-            a.PlanSetAt = now;
+            if (addOn) a.InvoicesUntil = new DateTimeOffset(until, TimeSpan.Zero);
+            else
+            {
+                a.Plan = p.Plan;
+                a.PlanUntil = new DateTimeOffset(until, TimeSpan.Zero);
+                a.PlanSetBy = "paystack";
+                a.PlanSetAt = now;
+            }
             await store.PutAsync(AccountKind, a.Id, JsonSerializer.Serialize(a, Json), ct);
             p.Until = until.ToString("yyyy-MM-dd");
         }

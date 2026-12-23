@@ -115,6 +115,7 @@ public sealed partial class BudgetService
     {
         a.Username, a.Name, a.Email, a.EmailVerified, a.Phone, a.Country, a.Role, a.Heard, a.Tips, provider = a.Providers.FirstOrDefault() ?? "",
         plan = EffectivePlan(a, now), planUntil = EffectivePlan(a, now) == "free" ? null : a.PlanUntil?.ToString("yyyy-MM-dd"),
+        invoicePlus = HasInvoicePlus(a, now), invoicesUntil = a.InvoicesUntil?.ToString("yyyy-MM-dd"),
     };
 
     /// <summary>Links this install to the account and records that the person used it today.</summary>
@@ -358,6 +359,8 @@ public sealed class OpsBudgetAccount
     public string Plan { get; set; } = "free";
     /// <summary>Paid up to (inclusive). Null with a paid plan = no end date.</summary>
     public DateTimeOffset? PlanUntil { get; set; }
+    /// <summary>Invoice Plus is paid up to this date (inclusive). Separate from Plan.</summary>
+    public DateTimeOffset? InvoicesUntil { get; set; }
     public string? PlanSetBy { get; set; }
     public DateTimeOffset? PlanSetAt { get; set; }
 }

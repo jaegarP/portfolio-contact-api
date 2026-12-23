@@ -69,7 +69,7 @@ public sealed class AcsBudgetMailer(EmailClient client, string sender, string te
             PlainText = string.Join("\n", rows.Where(r => r.Item2.Length > 0).Select(r => $"{r.Item1}: {r.Item2}")) + $"\n\nThe plan was switched on automatically. All accounts: {opsUrl}#planner",
             Html = $"""
                 <div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;color:#0A0A0A">
-                  <h2 style="margin:0 0 6px">💳 Budget Plus payment</h2>
+                  <h2 style="margin:0 0 6px">💳 {(p.Plan == "invoice-plus" ? "Invoice Plus" : "Budget Plus")} payment</h2>
                   <p style="margin:0 0 10px;color:#5B6470">The plan was switched on automatically. Paystack has sent the customer a receipt.</p>
                   <table style="border-collapse:collapse;font-size:14px">{string.Concat(rows.Where(r => r.Item2.Length > 0).Select(r => $"<tr><td style=\"padding:4px 14px 4px 0;color:#5B6470\">{E(r.Item1)}</td><td style=\"padding:4px 0\"><b>{E(r.Item2)}</b></td></tr>"))}</table>
                   <p style="margin-top:16px"><a href="{E(opsUrl)}#planner">Open Xolve Ops</a></p>

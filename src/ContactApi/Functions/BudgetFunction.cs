@@ -83,6 +83,16 @@ public sealed class BudgetFunction(BudgetService service)
         return Reply(req, await service.PayWebhookAsync(ms.ToArray(), req.Headers["x-paystack-signature"].ToString(), ct));
     }
 
+    /// <summary>AI help. GET: is it on, and how much is left. POST: one small job (see AiService).</summary>
+    [Function("budgetAi")]
+    public async Task<IActionResult> Ai(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "options", Route = "budget/ai")] HttpRequest req, CancellationToken ct) =>
+        HttpMethods.IsOptions(req.Method) ? new NoContentResult()
+        : HttpMethods.IsGet(req.Method) ? Reply(req, await service.AiStatusAsync(Origin(req), req.Query["id"].ToString(), ct))
+        : Reply(req, await service.AiAskAsync(Origin(req),
+            ContactApi.Core.ContactService.ResolveClientIp(req.Headers["X-Forwarded-For"].ToString(), req.HttpContext.Connection.RemoteIpAddress?.ToString()) ?? "unknown",
+            req.ContentLength, req.Body, ct));
+
     [Function("budgetVault")]
     public async Task<IActionResult> Vault(
         [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "options", Route = "budget/vault")] HttpRequest req, CancellationToken ct) =>

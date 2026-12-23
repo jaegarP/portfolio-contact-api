@@ -233,7 +233,7 @@ public sealed partial class BudgetService(IOpsStore store, TimeProvider? clock =
                 return new
                 {
                     a.Id, a.Username, a.Name, a.Email, a.EmailVerified, a.Phone, a.Country, a.Role, a.Heard, a.Tips,
-                    plan = EffectivePlan(a, now), planUntil = a.PlanUntil?.ToString("yyyy-MM-dd"), planSaved = a.Plan,
+                    plan = EffectivePlan(a, now), planUntil = a.PlanUntil?.ToString("yyyy-MM-dd"), planSaved = a.Plan, invoicesUntil = a.InvoicesUntil?.ToString("yyyy-MM-dd"),
                     provider = a.Providers.FirstOrDefault() ?? "", a.CreatedAt, a.LastSeen, devices = a.Installs.Count, apps = a.Apps,
                     kind = inst.Select(i => i.Kind).FirstOrDefault(k => k is not null),
                     daysActive = inst.Sum(i => i.DaysActive), monthsTracked = inst.Select(i => i.MonthsTracked).DefaultIfEmpty(0).Max(),

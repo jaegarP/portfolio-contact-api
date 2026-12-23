@@ -135,6 +135,7 @@ public sealed partial class OpsService : IOpsLeadSink
                 (_, true, "me/email") => await SetOwnEmailAsync(me, await BodyAsync<EmailIn>(r, ct), ct),
                 (_, true, "lead/save") => await SaveLeadAsync(me, await BodyAsync<LeadIn>(r, ct), ct),
                 (_, true, "lead/note") => await AddNoteAsync(me, KLead, await BodyAsync<NoteIn>(r, ct), ct),
+                (_, true, "lead/draft") => await DraftReplyAsync(me, await BodyAsync<IdIn>(r, ct), ct),
                 (_, true, "lead/convert") => await ConvertLeadAsync(me, await BodyAsync<ConvertIn>(r, ct), ct),
                 (_, true, "lead/delete") => await DeleteLeadAsync(me, await BodyAsync<IdIn>(r, ct), ct),
                 (_, true, "client/save") => await SaveClientAsync(me, await BodyAsync<ClientIn>(r, ct), ct),
@@ -344,7 +345,8 @@ public sealed partial class OpsService : IOpsLeadSink
     {
         Require(me, OpsActions.MoneyEdit);
         var plan = (i.Plan ?? "").Trim().ToLowerInvariant();
-        if (!BudgetService.Plans.Contains(plan)) throw new OpsProblem(400, "Choose a plan.");
+        var addOn = plan == BudgetService.InvoicePlan;
+        if (!addOn && !BudgetService.Plans.Contains(plan)) throw new OpsProblem(400, "Choose a plan.");
         DateTimeOffset? until = null;
         if (!string.IsNullOrWhiteSpace(i.Until))
         {
@@ -356,13 +358,28 @@ public sealed partial class OpsService : IOpsLeadSink
         var id = (i.Id ?? "").Trim();
         var a = id.Length is > 0 and < 40 ? await GetAsync<OpsBudgetAccount>(BudgetService.AccountKind, id, ct) : null;
         if (a is null) throw new OpsProblem(404, "That account was not found.");
-        a.Plan = plan;
-        a.PlanUntil = plan == "free" ? null : until;
-        a.PlanSetBy = me.Name;
-        a.PlanSetAt = Now;
+        if (addOn) a.InvoicesUntil = until;
+        else
+        {
+            a.Plan = plan;
+            a.PlanUntil = plan == "free" ? null : until;
+            a.PlanSetBy = me.Name;
+            a.PlanSetAt = Now;
+        }
         await PutAsync(BudgetService.AccountKind, a.Id, a, ct);
         await LogAsync(me.Name, "Set Budget Plus plan", "@" + a.Username, plan == "free" ? "Free" : $"{plan} until {until:yyyy-MM-dd}" + (string.IsNullOrWhiteSpace(i.Note) ? "" : " · " + Line(i.Note, 200)), ct);
-        return Ok(new { ok = true, plan = BudgetService.EffectivePlan(a, Now), planUntil = a.PlanUntil?.ToString("yyyy-MM-dd") });
+        return Ok(new { ok = true, plan = BudgetService.EffectivePlan(a, Now), planUntil = a.PlanUntil?.ToString("yyyy-MM-dd"), invoicesUntil = a.InvoicesUntil?.ToString("yyyy-MM-dd") });
+    }
+    public AiService? Ai { get; init; }
+
+    /// <summary>A draft reply to an enquiry, for the person to read, change and send themselves. Contact details are not sent to the AI.</summary>
+    private async Task<OpsResult> DraftReplyAsync(Me me, IdIn i, CancellationToken ct)
+    {
+        Require(me, OpsActions.LeadsEdit);
+        if (Ai is not { On: true }) throw new OpsProblem(503, "AI help isn't switched on yet.");
+        var l = await GetAsync<OpsLead>(KLead, (i.Id ?? "").Trim(), ct) ?? throw new OpsProblem(404, "That lead was not found.");
+        var text = await Ai.DraftReplyAsync(l.Service, $"First name: {l.Name.Split(' ')[0]}\n{l.Summary}\n{l.Details}", ct);
+        return text is null ? OpsResult.Error(502, "No draft this time. Please try again, or write your own.") : Ok(new { ok = true, message = text });
     }
     private sealed class BudgetPlanIn { public string? Id { get; set; } public string? Plan { get; set; } public string? Until { get; set; } public string? Note { get; set; } }
 
