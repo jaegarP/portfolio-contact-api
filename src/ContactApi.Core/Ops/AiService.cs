@@ -111,7 +111,7 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
             If they give a total for several units, divide it. If an item has no price, use 0. If no quantity is given, use 1.
             customer is who is being billed ("" if not said). dueDays is days until payment is due (-1 if not said).
             note is anything else the customer should see, such as delivery or a deposit ("" if nothing). Never put bank details in it.
-            missing is one short question if something important is unclear, otherwise "".
+            missing is one short question to the seller if something important is unclear, otherwise "".
             """, """{"type":"object","properties":{"customer":{"type":"string"},"items":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"qty":{"type":"number"},"price":{"type":"number"}},"required":["name","qty","price"],"additionalProperties":false}},"dueDays":{"type":"integer"},"note":{"type":"string"},"missing":{"type":"string"}},"required":["customer","items","dueDays","note","missing"],"additionalProperties":false}"""),
 
         ["remind"] = new("""
@@ -124,7 +124,7 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
             Turn the person's words into separate money entries. kind is "out" for spending and "in" for money received.
             amount is a plain number. date is yyyy-MM-dd, worked out from today's date in the facts; use today if none is said.
             category must be copied exactly from the category list in the facts for "out" entries; use "" if none fits, and always "" for "in".
-            note is a few words on what it was, or who it came from. missing is one short question if an amount is unclear, otherwise "".
+            note is a few words on what it was, or who it came from. missing is one short question to the person if an amount is unclear, otherwise "".
             """, """{"type":"object","properties":{"entries":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["in","out"]},"amount":{"type":"number"},"category":{"type":"string"},"note":{"type":"string"},"date":{"type":"string"}},"required":["kind","amount","category","note","date"],"additionalProperties":false}},"missing":{"type":"string"}},"required":["entries","missing"],"additionalProperties":false}"""),
 
         ["sort"] = new("""
@@ -142,7 +142,7 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
 
         ["word"] = new("""
             The person is asking Xolve for the service named in the facts. Rewrite their rough words as a clear request of two to five sentences, in the first person, keeping their meaning.
-            Do not add needs, amounts or dates they didn't mention. question is the ONE thing most worth adding, asked in plain words, or "" if it is already clear.
+            Do not add needs, amounts or dates they didn't mention. question is ONE short question from the Xolve team to this person about their need, whose answer would help us most, such as "How many people work with you?". Never write it as if the person were asking us. Use "" if nothing important is missing.
             """, """{"type":"object","properties":{"summary":{"type":"string"},"question":{"type":"string"}},"required":["summary","question"],"additionalProperties":false}""", Visitors: true),
 
         ["guide"] = new("""
