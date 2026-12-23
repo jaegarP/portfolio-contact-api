@@ -76,7 +76,7 @@ public static class OpsActions
 
 public static class OpsLists
 {
-    public static readonly string[] Services = ["Financial model", "Ledger Terminal", "Website", "Website Care", "Cloud", "Budget Personal Plus", "Budget Business Plus", "Budget Business Pro", "Budget Business Pro Growth", "Budget Business Pro Premier", "Not sure yet", "Other"];
+    public static readonly string[] Services = ["Financial model", "Ledger Terminal", "Website", "Website Care", "Cloud", "E-Invoicing and Tax Set-up", "Budget Personal Plus", "Budget Business Plus", "Budget Business Pro", "Budget Business Pro Growth", "Budget Business Pro Premier", "Not sure yet", "Other"];
     public static readonly string[] LeadStatuses = ["New", "Contacted", "Quoted", "Won", "Lost"];
     public static readonly string[] JobStatuses = ["Not started", "In progress", "Delivered", "Closed", "Cancelled"];
     public static readonly string[] Currencies = ["NGN", "USD", "GBP", "EUR"];

@@ -128,6 +128,19 @@ public class OrderServiceTests
         Assert.Equal(1, mailer.Confirm);
     }
 
+    [Theory]
+    [InlineData("order", "Package: Readiness Check")]
+    [InlineData("callback", "")]
+    public async Task Tax_setup_orders_and_call_backs_are_accepted(string kind, string details)
+    {
+        var (svc, store, mailer) = Make();
+        var res = await svc.HandleAsync(Request(new { kind, service = "E-Invoicing and Tax Set-up", name = "Tunde", phone = "08031234567", summary = "I write invoices by hand", details }), default);
+        Assert.Equal(200, res.StatusCode);
+        Assert.Equal(1, store.Saved);
+        Assert.Equal(1, mailer.Team);
+        Assert.Contains("E-Invoicing and Tax Set-up", ContactApi.Core.Ops.OpsLists.Services);
+    }
+
     [Fact]
     public async Task Phone_only_order_gets_no_confirmation_email()
     {
