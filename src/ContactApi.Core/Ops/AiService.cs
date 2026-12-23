@@ -109,11 +109,12 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
         ["invoice"] = new("""
             Turn what the seller says into an invoice. One item per thing sold or service done, with quantity and price for ONE unit.
             If they give a total for several units, divide it. If an item has no price, use 0. If no quantity is given, use 1.
-            customer is who is being billed ("" if not said). dueDays is days until payment is due (-1 if not said).
+            customer is who is being billed ("" if not said). If they name a day or date for payment, copy its date from the calendar in the facts into dueDate as yyyy-MM-dd and set dueDays to -1.
+            If they say a length of time, such as two weeks, put it in dueDays as days and leave dueDate "". If neither is said, use "" and -1.
             note is a message for the customer to read on the invoice, such as when or where it will be delivered or that a deposit was agreed.
             Leave it "" unless the seller said something like that. Never repeat the due date, items, delivery cost or bank details in it, and never write about the customer as "she", "he" or "they".
             missing is one short question to the seller if a price or quantity is unclear, otherwise "". Never ask for names or contact details: the seller adds those afterwards.
-            """, """{"type":"object","properties":{"customer":{"type":"string"},"items":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"qty":{"type":"number"},"price":{"type":"number"}},"required":["name","qty","price"],"additionalProperties":false}},"dueDays":{"type":"integer"},"note":{"type":"string"},"missing":{"type":"string"}},"required":["customer","items","dueDays","note","missing"],"additionalProperties":false}"""),
+            """, """{"type":"object","properties":{"customer":{"type":"string"},"items":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"qty":{"type":"number"},"price":{"type":"number"}},"required":["name","qty","price"],"additionalProperties":false}},"dueDate":{"type":"string"},"dueDays":{"type":"integer"},"note":{"type":"string"},"missing":{"type":"string"}},"required":["customer","items","dueDate","dueDays","note","missing"],"additionalProperties":false}"""),
 
         ["remind"] = new("""
             Write a WhatsApp message from the seller to their customer about the invoice in the facts, in the tone asked for.
@@ -124,7 +125,7 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
 
         ["spend"] = new("""
             Turn the person's words into separate money entries. kind is "out" for spending and "in" for money received.
-            amount is a plain number. date is yyyy-MM-dd, worked out from today's date in the facts; use today if none is said.
+            amount is a plain number. date is yyyy-MM-dd, copied from the calendar in the facts when they name a day; use today if none is said.
             category must be copied exactly from the category list in the facts for "out" entries; use "" if none fits, and always "" for "in".
             note is a few words on what it was, or who it came from. missing is one short question to the person if an amount is unclear, otherwise "".
             """, """{"type":"object","properties":{"entries":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["in","out"]},"amount":{"type":"number"},"category":{"type":"string"},"note":{"type":"string"},"date":{"type":"string"}},"required":["kind","amount","category","note","date"],"additionalProperties":false}},"missing":{"type":"string"}},"required":["entries","missing"],"additionalProperties":false}"""),
@@ -136,10 +137,11 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
 
         ["ask"] = new("""
             Answer the person's question about their own budget, using the figures in the facts. Lead with the answer in one or two sentences, using their real figures.
-            If the figures are percentages, answer in percentages and never guess at amounts.
-            Then give up to three small steps they could take. If the figures can't answer it, say what is missing.
+            If the figures are percentages, copy them exactly with the % sign, such as 2.5%, and never guess at amounts.
+            Then give up to three small steps they could take, each naming the exact category or pot and what to do with it.
+            When they want to cut back, start with the biggest Wants, and leave food, rent and giving until last. If the figures can't answer it, say what is missing.
             This is general budgeting help. Do not recommend particular investments, shares, coins, lenders or companies, and do not give legal or tax rulings:
-            for those, say a licensed adviser should confirm.
+            only if they ask for those, say a licensed adviser should confirm.
             """, """{"type":"object","properties":{"answer":{"type":"string"},"steps":{"type":"array","items":{"type":"string"}}},"required":["answer","steps"],"additionalProperties":false}""", MaxText: 500),
 
         ["word"] = new("""
@@ -312,6 +314,9 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
     {
         var f = new StringBuilder();
         if (i.Task is "spend" or "invoice" or "remind" or "ask") f.Append("Today: ").AppendLine(DayOr(i.Today).ToString("yyyy-MM-dd, dddd", CultureInfo.InvariantCulture));
+        // A small calendar, so "Friday" or "last Monday" is looked up, not worked out.
+        if (i.Task is "invoice" or "spend")
+            f.Append("Calendar: ").AppendLine(string.Join(", ", Enumerable.Range(1, 14).Select(n => DayOr(i.Today).AddDays(i.Task == "invoice" ? n : -n).ToString("dddd yyyy-MM-dd", CultureInfo.InvariantCulture))));
         if (i.Currency is { Length: 3 } c && c.All(char.IsAsciiLetterUpper)) f.Append("Currency: ").AppendLine(c);
         if (i.Task == "remind") f.Append("Tone: ").AppendLine(i.Tone is "firm" or "thanks" ? (i.Tone == "firm" ? "polite but firm" : "a warm thank-you, because it has been paid") : "friendly");
         if (i.Cats is { Count: > 0 }) f.Append("Categories: ").AppendLine(string.Join(" | ", i.Cats.Select(Safe)));
@@ -348,6 +353,9 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
                 var items = r.GetProperty("items").EnumerateArray().Take(30)
                     .Select(x => new { name = Cap(Str(x, "name", 120)), qty = Money(x, "qty") is var q && q > 0 ? q : 1, price = Money(x, "price") }).Where(x => x.name.Length > 0).ToList();
                 var due = r.GetProperty("dueDays").GetInt32();
+                // Models miscount days, so when a date was named we do the counting.
+                if (DateOnly.TryParseExact(Str(r, "dueDate", 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var on) && on >= DayOr(i.Today))
+                    due = on.DayNumber - DayOr(i.Today).DayNumber;
                 return new() { ["customer"] = Str(r, "customer", 100), ["items"] = items, ["dueDays"] = due is >= 0 and <= 365 ? due : -1, ["note"] = Str(r, "note", 400), ["missing"] = Str(r, "missing", 200) };
             case "spend":
                 var today = DayOr(i.Today);
