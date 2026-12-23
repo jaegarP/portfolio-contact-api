@@ -110,13 +110,15 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
             Turn what the seller says into an invoice. One item per thing sold or service done, with quantity and price for ONE unit.
             If they give a total for several units, divide it. If an item has no price, use 0. If no quantity is given, use 1.
             customer is who is being billed ("" if not said). dueDays is days until payment is due (-1 if not said).
-            note is anything else the customer should see, such as delivery or a deposit ("" if nothing). Never put bank details in it.
-            missing is one short question to the seller if something important is unclear, otherwise "".
+            note is a message for the customer to read on the invoice, such as when or where it will be delivered or that a deposit was agreed.
+            Leave it "" unless the seller said something like that. Never repeat the due date, items, delivery cost or bank details in it, and never write about the customer as "she", "he" or "they".
+            missing is one short question to the seller if a price or quantity is unclear, otherwise "". Never ask for names or contact details: the seller adds those afterwards.
             """, """{"type":"object","properties":{"customer":{"type":"string"},"items":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"qty":{"type":"number"},"price":{"type":"number"}},"required":["name","qty","price"],"additionalProperties":false}},"dueDays":{"type":"integer"},"note":{"type":"string"},"missing":{"type":"string"}},"required":["customer","items","dueDays","note","missing"],"additionalProperties":false}"""),
 
         ["remind"] = new("""
             Write a WhatsApp message from the seller to their customer about the invoice in the facts, in the tone asked for.
-            Two to four short sentences. Greet the customer by name if it is known; if the name is given as [NAME], write [NAME] exactly as it is. Mention the invoice number, the amount and the due date.
+            Two to four short sentences. Greet the customer by name if it is known; if the name is given as [NAME], write [NAME] exactly as it is. Mention the invoice number, the amount and the due date, copying the amount exactly as the facts write it.
+            Unless it is a thank-you, end by kindly asking them to pay, or to say when they can.
             Never threaten, shame, or mention lawyers, police or credit records. Do not write bank details; the app adds them below your message.
             """, """{"type":"object","properties":{"message":{"type":"string"}},"required":["message"],"additionalProperties":false}""", NeedsText: false),
 
@@ -330,6 +332,7 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
         var s = (e.GetProperty(name).GetString() ?? "").Trim();
         return s.Length > max ? s[..max].TrimEnd() : s;
     }
+    private static string Cap(string s) => s.Length > 0 ? char.ToUpperInvariant(s[0]) + s[1..] : s;
     private static decimal Money(JsonElement e, string name) =>
         e.GetProperty(name).TryGetDecimal(out var v) && v is > 0 and < 1_000_000_000_000m ? Math.Round(v, 2) : 0;
 
@@ -343,7 +346,7 @@ public sealed partial class AiService(IOpsStore store, IAiModel? model, AiOption
         {
             case "invoice":
                 var items = r.GetProperty("items").EnumerateArray().Take(30)
-                    .Select(x => new { name = Str(x, "name", 120), qty = Money(x, "qty") is var q && q > 0 ? q : 1, price = Money(x, "price") }).Where(x => x.name.Length > 0).ToList();
+                    .Select(x => new { name = Cap(Str(x, "name", 120)), qty = Money(x, "qty") is var q && q > 0 ? q : 1, price = Money(x, "price") }).Where(x => x.name.Length > 0).ToList();
                 var due = r.GetProperty("dueDays").GetInt32();
                 return new() { ["customer"] = Str(r, "customer", 100), ["items"] = items, ["dueDays"] = due is >= 0 and <= 365 ? due : -1, ["note"] = Str(r, "note", 400), ["missing"] = Str(r, "missing", 200) };
             case "spend":

@@ -11,9 +11,10 @@ public class GeminiGatewayTests
 {
     private sealed class Fake(HttpStatusCode status, string body) : HttpMessageHandler
     {
-        public HttpRequestMessage? Request; public string? Sent;
+        public HttpRequestMessage? Request; public string? Sent; public int Calls; public int BusyFirst;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
         {
+            if (++Calls <= BusyFirst) return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             Request = r; Sent = await r.Content!.ReadAsStringAsync(ct);
             return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
@@ -22,7 +23,7 @@ public class GeminiGatewayTests
     private static (GeminiGateway, Fake) Make(string body, HttpStatusCode status = HttpStatusCode.OK, bool paid = false)
     {
         var f = new Fake(status, body);
-        return (new GeminiGateway(new HttpClient(f), "test-key", null, paid, NullLogger.Instance), f);
+        return (new GeminiGateway(new HttpClient(f), "test-key", null, paid, NullLogger.Instance, retryMs: 0), f);
     }
 
     [Fact]
@@ -39,6 +40,21 @@ public class GeminiGatewayTests
         Assert.Equal("object", d.RootElement.GetProperty("generationConfig").GetProperty("responseJsonSchema").GetProperty("type").GetString());
         Assert.True(g.Shared);
         Assert.False(Make("{}", paid: true).Item1.Shared);
+    }
+
+    [Fact]
+    public async Task Tries_again_when_Google_is_busy_but_not_when_our_allowance_is_used_up()
+    {
+        var (g, f) = Make("""{"candidates":[{"content":{"parts":[{"text":"{}"}]},"finishReason":"STOP"}]}""");
+        f.BusyFirst = 2;
+        Assert.Equal(AiOutcome.Ok, (await g.AskAsync(Q, CancellationToken.None)).Outcome);
+        Assert.Equal(3, f.Calls);
+        var (g2, f2) = Make("{}", HttpStatusCode.TooManyRequests);
+        Assert.Equal(AiOutcome.Busy, (await g2.AskAsync(Q, CancellationToken.None)).Outcome);
+        Assert.Equal(1, f2.Calls);
+        var (g3, f3) = Make("{}", HttpStatusCode.ServiceUnavailable);
+        Assert.Equal(AiOutcome.Busy, (await g3.AskAsync(Q, CancellationToken.None)).Outcome);
+        Assert.Equal(3, f3.Calls);
     }
 
     [Theory]

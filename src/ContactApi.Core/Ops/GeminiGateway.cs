@@ -16,7 +16,7 @@ namespace ContactApi.Core.Ops;
 ///
 /// Neither the question nor the answer is written to the logs.
 /// </summary>
-public sealed class GeminiGateway(HttpClient http, string apiKey, string? modelId, bool paid, ILogger logger) : IAiModel
+public sealed class GeminiGateway(HttpClient http, string apiKey, string? modelId, bool paid, ILogger logger, int retryMs = 1200) : IAiModel
 {
     public const string DefaultModel = "gemini-3.5-flash-lite";
     private readonly string _model = string.IsNullOrWhiteSpace(modelId) ? DefaultModel : modelId.Trim();
@@ -33,7 +33,21 @@ public sealed class GeminiGateway(HttpClient http, string apiKey, string? modelI
     public decimal MostUsd(AiAsk ask) =>
         ((ask.System.Length + ask.User.Length + ask.Schema.Length) / 3m * Price.In + ask.MaxTokens * Price.Out) / 1_000_000m;
 
+    /// <summary>
+    /// The free service is often busy for a second or two (a 5xx answer), so try up to three times before telling the person.
+    /// A 429 means our own allowance is used up: trying again would only use more of it.
+    /// </summary>
     public async Task<AiReply> AskAsync(AiAsk ask, CancellationToken ct)
+    {
+        for (var go = 1; ; go++)
+        {
+            var (reply, again) = await OnceAsync(ask, ct);
+            if (!again || go == 3) return reply;
+            await Task.Delay(retryMs * go, ct);
+        }
+    }
+
+    private async Task<(AiReply Reply, bool Again)> OnceAsync(AiAsk ask, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
@@ -58,20 +72,20 @@ public sealed class GeminiGateway(HttpClient http, string apiKey, string? modelI
             if (res.StatusCode == HttpStatusCode.TooManyRequests || (int)res.StatusCode >= 500)
             {
                 logger.LogWarning("Gemini is busy or its free allowance is used up ({Status}).", (int)res.StatusCode);
-                return new(AiOutcome.Busy, null, 0);
+                return (new(AiOutcome.Busy, null, 0), (int)res.StatusCode >= 500);
             }
             var text = await res.Content.ReadAsStringAsync(timeout.Token);
             if (!res.IsSuccessStatusCode)
             {
                 logger.LogError("Gemini refused the request ({Status}). Check the GeminiApiKey and GeminiModel settings. {Message}", (int)res.StatusCode, ErrorText(text));
-                return new(AiOutcome.Failed, null, 0);
+                return (new(AiOutcome.Failed, null, 0), false);
             }
-            return Read(text);
+            return (Read(text), false);
         }
         // It may have been answered after we stopped waiting, so count it in full.
-        catch (OperationCanceledException) { return new(AiOutcome.Busy, null, MostUsd(ask)); }
-        catch (HttpRequestException) { return new(AiOutcome.Busy, null, 0); }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException) { logger.LogWarning("Gemini's reply could not be read."); return new(AiOutcome.Failed, null, 0); }
+        catch (OperationCanceledException) { return (new(AiOutcome.Busy, null, MostUsd(ask)), false); }
+        catch (HttpRequestException) { return (new(AiOutcome.Busy, null, 0), true); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException) { logger.LogWarning("Gemini's reply could not be read."); return (new(AiOutcome.Failed, null, 0), false); }
     }
 
     private AiReply Read(string body)
