@@ -13,6 +13,7 @@ namespace ContactApi.Functions;
 /// - GET username?u=: is a username free?
 /// - POST account: create the Xolve account (username + profile).
 /// - GET me?id=: the Windows/Mac app asking whether its owner finished signing up in the browser.
+/// - GET / POST myplan: the plan, its payments, cancelling and keeping it.
 /// - POST pay/start, GET pay/verify?ref=, POST pay/webhook: paying for Budget Plus online (Paystack).
 /// - GET vault?id=, POST vault, POST vault/delete: the encrypted backup for Backup and sync.
 /// </summary>
@@ -61,6 +62,15 @@ public sealed class BudgetFunction(BudgetService service)
     public async Task<IActionResult> Me(
         [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "budget/me")] HttpRequest req, CancellationToken ct) =>
         Reply(req, await service.MeAsync(Origin(req), req.Query["id"].ToString(), ct));
+
+    /// <summary>GET: the plan and its payments. POST: cancel it, or keep it after all.</summary>
+    [Function("budgetMyPlan")]
+    public async Task<IActionResult> MyPlan(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", "post", "options", Route = "budget/myplan")] HttpRequest req, CancellationToken ct) =>
+        HttpMethods.IsOptions(req.Method) ? new NoContentResult()
+        : HttpMethods.IsGet(req.Method) ? Reply(req, await service.MyPlanAsync(Origin(req), req.Query["id"].ToString(), ct))
+        : Reply(req, await service.PlanChangeAsync(Origin(req), req.ContentLength, req.Body, ct));
+
     [Function("budgetPayStart")]
     public async Task<IActionResult> PayStart(
         [HttpTrigger(AuthorizationLevel.Anonymous, "post", "options", Route = "budget/pay/start")] HttpRequest req, CancellationToken ct) =>

@@ -49,7 +49,7 @@ public sealed class OpsBudgetPayment
 /// 3. The provider tells us (signed webhook) and the planner asks too (verify, in case the webhook is slow).
 ///    Whichever arrives first switches the plan on; a one-off marker makes sure it only happens once.
 /// Each payment adds a month or a year: on top of the current paid-up date when renewing the same plan,
-/// otherwise from today.
+/// otherwise from today. Moving up a plan turns the unused days into extra days on the new one (see BudgetPlan.cs).
 /// </summary>
 public sealed partial class BudgetService
 {
@@ -110,6 +110,10 @@ public sealed partial class BudgetService
         if (email.Length == 0 || !EmailPattern().IsMatch(email)) return OpsResult.Error(400, "Add an email address for your receipt.");
 
         var now = _clock.GetUtcNow();
+        // Paying for a smaller plan would only cut a bigger one short, so don't take the money.
+        var current = EffectivePlan(a, now);
+        if (b.Plan != InvoicePlan && Rank(b.Plan) < Rank(current))
+            return OpsResult.Error(409, "Your plan already includes that one. You can switch to it when your current plan ends.");
         var hour = now.ToUnixTimeSeconds() / 3600;
         foreach (var k in _paysPerHour.Keys.Where(k => k < hour)) _paysPerHour.TryRemove(k, out _);
         if (_paysPerHour.AddOrUpdate(hour, 1, (_, n) => n + 1) > MaxPaymentsPerHour) return OpsResult.Error(429, "Busy. Please try again in a few minutes.");
@@ -203,10 +207,19 @@ public sealed partial class BudgetService
             if (addOn) a.InvoicesUntil = new DateTimeOffset(until, TimeSpan.Zero);
             else
             {
+                var current = EffectivePlan(a, now);
+                if (Rank(p.Plan) < Rank(current) && a.PlanUntil is { } bigger)
+                {
+                    // An old checkout page for a smaller plan was paid after moving up: keep the bigger plan and add what the money is worth on it.
+                    until = bigger.UtcDateTime.Date.AddDays(Worth((until - today).Days, p.Plan, current));
+                    p.Plan = current;
+                }
+                else until = until.AddDays(CarryDays(a, p.Plan, now));
                 a.Plan = p.Plan;
                 a.PlanUntil = new DateTimeOffset(until, TimeSpan.Zero);
                 a.PlanSetBy = "paystack";
                 a.PlanSetAt = now;
+                a.PlanCancelledAt = null;
             }
             await store.PutAsync(AccountKind, a.Id, JsonSerializer.Serialize(a, Json), ct);
             p.Until = until.ToString("yyyy-MM-dd");

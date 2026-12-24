@@ -148,26 +148,92 @@ public class BudgetPayVaultTests
         _budget.VaultSaveAsync(Site, null, Body(new { id = install, rev, force, salt = "c2FsdHNhbHRzYWx0c2FsdA==", iv = "aXZpdml2aXZpdml2", data, app = "web" }, out _), CancellationToken.None);
 
     [Fact]
-    public async Task Backup_needs_a_paid_plan_to_save_but_can_always_be_read_back()
+    public async Task Backup_is_free_and_keeps_working_after_a_plan_ends()
     {
+        Assert.Equal(401, (await Save(Install, 0)).StatusCode);     // signed in only
         await SignUp();
-        Assert.Equal(402, (await Save(Install, 0)).StatusCode);
+        Assert.Equal(1, J(await Save(Install, 0)).GetProperty("rev").GetInt32());
 
         await Webhook(await StartPay("personal-plus", "month"), 1_000_00);
-        var saved = J(await Save(Install, 0));
-        Assert.Equal(1, saved.GetProperty("rev").GetInt32());
+        _clock.Now = _clock.Now.AddMonths(3);                     // plan ran out
+        Assert.Equal(200, (await Save(Install, 1)).StatusCode);
 
         var got = J(await _budget.VaultGetAsync(Site, Install, false, CancellationToken.None));
-        Assert.True(got.GetProperty("has").GetBoolean());
         Assert.Equal("QUJDRA==", got.GetProperty("data").GetString());
         Assert.False(J(await _budget.VaultGetAsync(Site, Install, true, CancellationToken.None)).TryGetProperty("data", out _));
 
-        _clock.Now = _clock.Now.AddMonths(3);                     // plan ran out
-        Assert.Equal(402, (await Save(Install, 1)).StatusCode);
-        Assert.Equal("QUJDRA==", J(await _budget.VaultGetAsync(Site, Install, false, CancellationToken.None)).GetProperty("data").GetString());
-
         Assert.Equal(200, (await _budget.VaultDeleteAsync(Site, null, Body(new { id = Install }, out _), CancellationToken.None)).StatusCode);
         Assert.False(J(await _budget.VaultGetAsync(Site, Install, false, CancellationToken.None)).GetProperty("has").GetBoolean());
+    }
+
+    private async Task<JsonElement> MyPlan() => J(await _budget.MyPlanAsync(Site, Install, CancellationToken.None));
+    private Task<OpsResult> Change(string action) => _budget.PlanChangeAsync(Site, null, Body(new { id = Install, action }, out _), CancellationToken.None);
+
+    [Fact]
+    public async Task Cancelling_keeps_the_paid_time_can_be_undone_and_paying_undoes_it()
+    {
+        Assert.Equal(401, (await Change("cancel")).StatusCode);
+        await SignUp();
+        Assert.Equal(409, (await Change("cancel")).StatusCode);       // nothing to cancel on Free
+        Assert.Empty((await MyPlan()).GetProperty("payments").EnumerateArray());
+
+        var reference = await StartPay("personal-plus", "month");
+        await StartPay("personal-plus", "year");                      // opened, never paid: not listed
+        await Webhook(reference, 1_000_00);
+        Assert.Equal(400, (await Change("refund")).StatusCode);
+
+        Assert.Equal(200, (await Change("cancel")).StatusCode);
+        var a = (await MyPlan()).GetProperty("account");
+        Assert.True(a.GetProperty("planCancelled").GetBoolean());
+        Assert.Equal("personal-plus", a.GetProperty("plan").GetString());
+        Assert.Equal("2027-01-21", a.GetProperty("planUntil").GetString());
+        var pay = Assert.Single((await MyPlan()).GetProperty("payments").EnumerateArray());
+        Assert.Equal(1000m, pay.GetProperty("amount").GetDecimal());
+        Assert.Equal(reference, pay.GetProperty("reference").GetString());
+
+        await Change("keep");
+        Assert.False((await Me()).GetProperty("planCancelled").GetBoolean());
+
+        await Change("cancel");
+        await Webhook(await StartPay("personal-plus", "month"), 1_000_00);
+        Assert.False((await Me()).GetProperty("planCancelled").GetBoolean());
+        Assert.Equal("2027-02-21", (await Me()).GetProperty("planUntil").GetString());
+
+        await Change("cancel");
+        _clock.Now = _clock.Now.AddMonths(6);
+        Assert.Equal("free", (await Me()).GetProperty("plan").GetString());
+        Assert.False((await Me()).GetProperty("planCancelled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Someone_elses_payments_are_never_shown()
+    {
+        await SignUp();
+        await Webhook(await StartPay("personal-plus", "month"), 1_000_00);
+        var s = Body(new { id = Phone2, username = "someone.else", name = "Ada Obi", phone = "08031112222", email = "ada@example.com", agree = true, app = "web" }, out var len);
+        Assert.Equal(200, (await _budget.CreateAccountAsync(Site, len, s, CancellationToken.None)).StatusCode);
+        Assert.Empty(J(await _budget.MyPlanAsync(Site, Phone2, CancellationToken.None)).GetProperty("payments").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Moving_up_a_plan_carries_the_unused_days_over_and_moving_down_is_refused()
+    {
+        await SignUp();
+        var smaller = await StartPay("personal-plus", "month");       // a second checkout page left open
+        await Webhook(await StartPay("personal-plus", "month"), 1_000_00);   // to 21 January: 31 days left
+        Assert.Equal(12, (await MyPlan()).GetProperty("carry").GetProperty("business-plus").GetInt32());   // 31 days x 1,000 / 2,500
+
+        await Webhook(await StartPay("business-plus", "month"), 2_500_00);
+        var me = await Me();
+        Assert.Equal("business-plus", me.GetProperty("plan").GetString());
+        Assert.Equal("2027-02-02", me.GetProperty("planUntil").GetString());   // 21 January + 12 days
+
+        Assert.Equal(409, (await _budget.PayStartAsync(Site, null, Body(new { id = Install, plan = "personal-plus", cycle = "month" }, out _), CancellationToken.None)).StatusCode);
+
+        await Webhook(smaller, 1_000_00);                             // the old page is paid anyway: they keep Business Plus, and gain days
+        me = await Me();
+        Assert.Equal("business-plus", me.GetProperty("plan").GetString());
+        Assert.Equal("2027-02-14", me.GetProperty("planUntil").GetString());
     }
 
     [Fact]

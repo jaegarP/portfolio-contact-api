@@ -115,6 +115,7 @@ public sealed partial class BudgetService
     {
         a.Username, a.Name, a.Email, a.EmailVerified, a.Phone, a.Country, a.Role, a.Heard, a.Tips, provider = a.Providers.FirstOrDefault() ?? "",
         plan = EffectivePlan(a, now), planUntil = EffectivePlan(a, now) == "free" ? null : a.PlanUntil?.ToString("yyyy-MM-dd"),
+        planCancelled = EffectivePlan(a, now) != "free" && a.PlanCancelledAt is not null,
         invoicePlus = HasInvoicePlus(a, now), invoicesUntil = a.InvoicesUntil?.ToString("yyyy-MM-dd"),
     };
 
@@ -363,4 +364,6 @@ public sealed class OpsBudgetAccount
     public DateTimeOffset? InvoicesUntil { get; set; }
     public string? PlanSetBy { get; set; }
     public DateTimeOffset? PlanSetAt { get; set; }
+    /// <summary>They chose to stop: the plan runs to PlanUntil, with no reminders to renew. Cleared by paying again.</summary>
+    public DateTimeOffset? PlanCancelledAt { get; set; }
 }

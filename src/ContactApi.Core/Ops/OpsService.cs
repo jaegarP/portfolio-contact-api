@@ -365,6 +365,7 @@ public sealed partial class OpsService : IOpsLeadSink
             a.PlanUntil = plan == "free" ? null : until;
             a.PlanSetBy = me.Name;
             a.PlanSetAt = Now;
+            a.PlanCancelledAt = null;
         }
         await PutAsync(BudgetService.AccountKind, a.Id, a, ct);
         await LogAsync(me.Name, "Set Budget Plus plan", "@" + a.Username, plan == "free" ? "Free" : $"{plan} until {until:yyyy-MM-dd}" + (string.IsNullOrWhiteSpace(i.Note) ? "" : " · " + Line(i.Note, 200)), ct);

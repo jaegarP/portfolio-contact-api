@@ -20,12 +20,11 @@ public sealed class OpsBudgetVault
 }
 
 /// <summary>
-/// Backup and sync for Budget Plus (GET/POST /api/budget/vault, POST vault/delete).
+/// Backup and sync, free for every account (GET/POST /api/budget/vault, POST vault/delete).
 ///
 /// The planner compresses the budget, encrypts it with a key made from a backup password that never leaves
 /// the device (PBKDF2 + AES-GCM), and stores only the locked result here, one copy per account.
 /// Any device signed in to the account can fetch it and unlock it with the same password.
-/// Saving needs a paid plan; reading and deleting always work, so nobody loses their budget if a plan ends.
 /// </summary>
 public sealed partial class BudgetService
 {
@@ -78,7 +77,6 @@ public sealed partial class BudgetService
         var a = await AccountForInstallAsync(b.Id, ct);
         if (a is null) return OpsResult.Error(401, "Sign in to your Xolve account first.");
         var now = _clock.GetUtcNow();
-        if (EffectivePlan(a, now) == "free") return OpsResult.Error(402, "Backup and sync is part of Budget Plus.");
 
         var v = await VaultAsync(a.Id, ct);
         if (v is not null && b.Force != true && b.Rev != v.Rev)
