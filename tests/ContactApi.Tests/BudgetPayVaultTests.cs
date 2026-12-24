@@ -221,19 +221,19 @@ public class BudgetPayVaultTests
         await SignUp();
         var smaller = await StartPay("personal-plus", "month");       // a second checkout page left open
         await Webhook(await StartPay("personal-plus", "month"), 1_000_00);   // to 21 January: 31 days left
-        Assert.Equal(12, (await MyPlan()).GetProperty("carry").GetProperty("business-plus").GetInt32());   // 31 days x 1,000 / 2,500
+        Assert.Equal(13, (await MyPlan()).GetProperty("carry").GetProperty("business-plus").GetInt32());   // 31 days x 1,000 / 2,500, rounded up
 
         await Webhook(await StartPay("business-plus", "month"), 2_500_00);
         var me = await Me();
         Assert.Equal("business-plus", me.GetProperty("plan").GetString());
-        Assert.Equal("2027-02-02", me.GetProperty("planUntil").GetString());   // 21 January + 12 days
+        Assert.Equal("2027-02-03", me.GetProperty("planUntil").GetString());   // 21 January + 13 days
 
         Assert.Equal(409, (await _budget.PayStartAsync(Site, null, Body(new { id = Install, plan = "personal-plus", cycle = "month" }, out _), CancellationToken.None)).StatusCode);
 
         await Webhook(smaller, 1_000_00);                             // the old page is paid anyway: they keep Business Plus, and gain days
         me = await Me();
         Assert.Equal("business-plus", me.GetProperty("plan").GetString());
-        Assert.Equal("2027-02-14", me.GetProperty("planUntil").GetString());
+        Assert.Equal("2027-02-16", me.GetProperty("planUntil").GetString());
     }
 
     [Fact]

@@ -12,11 +12,11 @@ public sealed partial class BudgetService
 {
     private static int Rank(string plan) => Array.IndexOf(Plans, plan);
 
-    /// <summary>How many days on one plan are worth the same as <paramref name="days"/> on another. Rounded down, at the less generous of the monthly and yearly prices.</summary>
+    /// <summary>How many days on one plan are worth the same as <paramref name="days"/> on another. Uses the less generous of the monthly and yearly prices, and rounds up in the customer's favour.</summary>
     private static int Worth(int days, string from, string to)
     {
         if (days <= 0 || !NairaPrices.TryGetValue(from, out var f) || !NairaPrices.TryGetValue(to, out var t)) return 0;
-        return (int)Math.Min(days * f.Month / t.Month, days * f.Year / t.Year);
+        return (int)Math.Min((days * f.Month + t.Month - 1) / t.Month, (days * f.Year + t.Year - 1) / t.Year);
     }
 
     /// <summary>Moving up a plan mid-way: the unused days are turned into extra days on the new plan, so nobody pays twice.</summary>
