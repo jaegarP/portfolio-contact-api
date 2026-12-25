@@ -176,12 +176,14 @@ public sealed class OrderService(
 public static class OrderEmailTemplate
 {
     public static string TeamSubject(OrderSubmission o, string reference) =>
-        $"{(o.IsCallback ? "Call-back request" : "New order")}: {o.Service} — {o.Name} [{reference}]";
+        $"{(o.IsCallback ? "Call-back request" : IsPartner(o) ? "Partner application" : "New order")}: {o.Service} — {o.Name} [{reference}]";
+
+    private static bool IsPartner(OrderSubmission o) => o.Service == OrderValidator.Partnership;
 
     public static string TeamPlainText(OrderSubmission o, string reference, string opsUrl = "")
     {
         var sb = new StringBuilder();
-        sb.AppendLine(o.IsCallback ? "CALL-BACK REQUEST" : "NEW ORDER / QUOTE REQUEST");
+        sb.AppendLine(o.IsCallback ? "CALL-BACK REQUEST" : IsPartner(o) ? "PARTNER APPLICATION" : "NEW ORDER / QUOTE REQUEST");
         sb.AppendLine($"Reference:  {reference}");
         sb.AppendLine($"Xolution:   {o.Service}");
         sb.AppendLine($"Name:       {o.Name}");
@@ -191,9 +193,9 @@ public static class OrderEmailTemplate
         if (o.Country.Length > 0) sb.AppendLine($"Country:    {o.Country}");
         if (o.PriceShown.Length > 0) sb.AppendLine($"Price shown: {o.PriceShown} ({o.Currency})");
         sb.AppendLine();
-        if (o.Summary.Length > 0) { sb.AppendLine("WHAT THEY NEED"); sb.AppendLine(o.Summary); sb.AppendLine(); }
+        if (o.Summary.Length > 0) { sb.AppendLine(IsPartner(o) && !o.IsCallback ? "ABOUT THEIR BRAND" : "WHAT THEY NEED"); sb.AppendLine(o.Summary); sb.AppendLine(); }
         if (o.Details.Length > 0) { sb.AppendLine("EXTRA DETAILS"); sb.AppendLine(o.Details); sb.AppendLine(); }
-        sb.AppendLine("Reply to this email to answer the customer directly.");
+        sb.AppendLine(IsPartner(o) ? "Reply to this email to answer them directly." : "Reply to this email to answer the customer directly.");
         if (opsUrl.Length > 0) sb.AppendLine($"Work it in Xolve Ops: {opsUrl.TrimEnd('/')}/#lead/{reference}");
         return sb.ToString();
     }

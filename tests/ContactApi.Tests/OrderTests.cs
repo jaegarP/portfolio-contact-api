@@ -141,6 +141,25 @@ public class OrderServiceTests
         Assert.Contains("E-Invoicing and Tax Set-up", ContactApi.Core.Ops.OpsLists.Services);
     }
 
+    [Theory]
+    [InlineData("order", "Partner application: Partnership — Ada [XO-1]", "PARTNER APPLICATION")]
+    [InlineData("callback", "Call-back request: Partnership — Ada [XO-1]", "CALL-BACK REQUEST")]
+    public async Task Partner_applications_are_accepted_and_named_as_such(string kind, string subject, string heading)
+    {
+        var (svc, store, mailer) = Make();
+        var res = await svc.HandleAsync(Request(new { kind, service = "Partnership", name = "Ada", email = "ada@example.com", phone = "08031234567", summary = "We make leather bags", details = "Brand: Ada Leather" }), default);
+        Assert.Equal(200, res.StatusCode);
+        Assert.Equal(1, store.Saved);
+        Assert.Equal(1, mailer.Team);
+        Assert.Equal(1, mailer.Confirm);
+        Assert.Contains("Partnership", ContactApi.Core.Ops.OpsLists.Services);
+
+        var o = OrderValidator.Validate(new OrderRequest { Kind = kind, Service = "partnership", Name = "Ada", Email = "ada@example.com", Phone = "08031234567", Summary = "We make leather bags" }).Order!;
+        Assert.Equal(subject, OrderEmailTemplate.TeamSubject(o, "XO-1"));
+        Assert.StartsWith(heading, OrderEmailTemplate.TeamPlainText(o, "XO-1"));
+        Assert.DoesNotContain("leather", OrderEmailTemplate.ConfirmPlainText(o, "XO-1", "within 2 working days"));
+    }
+
     [Fact]
     public async Task Phone_only_order_gets_no_confirmation_email()
     {

@@ -6,10 +6,14 @@ namespace ContactApi.Core;
 /// <summary>Checks and cleans an order from the Xolve website. Pure logic, so it is easy to unit test.</summary>
 public static class OrderValidator
 {
+    /// <summary>A brand applying to partner with Xolve (/partners/), rather than ordering a Xolution.</summary>
+    public const string Partnership = "Partnership";
+
     /// <summary>The Xolutions a customer can order. Anything else is rejected, so the service name can be trusted in emails.</summary>
     public static readonly IReadOnlyList<string> Services =
     [
         "Financial model", "Ledger Terminal", "Website", "Website Care", "Cloud", "E-Invoicing and Tax Set-up", "Not sure yet",
+        Partnership,
         "Invoice Plus", "Budget Personal Plus", "Budget Business Plus", "Budget Business Pro", "Budget Business Pro Growth", "Budget Business Pro Premier",
     ];
 
