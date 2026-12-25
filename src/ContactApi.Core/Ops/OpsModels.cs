@@ -48,6 +48,7 @@ public static class OpsActions
     public const string StaffManage = "staff.manage";
     public const string AuditView = "audit.view";
     public const string SettingsManage = "settings.manage";
+    public const string ShowcaseEdit = "showcase.edit";
 
     public static readonly IReadOnlyList<(string Id, string Label)> All =
     [
@@ -62,6 +63,7 @@ public static class OpsActions
         (StaffManage, "Add staff, change levels, reset passwords"),
         (AuditView, "See the audit log"),
         (SettingsManage, "Change what each level may do"),
+        (ShowcaseEdit, "Choose the partners, clients and certifications on the website"),
     ];
 
     public static bool IsValid(string id) => All.Any(a => a.Id == id);
@@ -70,13 +72,14 @@ public static class OpsActions
     public static Dictionary<string, List<string>> Defaults() => new()
     {
         [OpsLevels.Member.ToString()] = [LeadsView, LeadsEdit, JobsView, JobsEdit, ClientsEdit],
-        [OpsLevels.Admin.ToString()] = [LeadsView, LeadsEdit, JobsView, JobsEdit, ClientsEdit, MoneyView, MoneyEdit, RecordsDelete, StaffManage, AuditView],
+        [OpsLevels.Admin.ToString()] = [LeadsView, LeadsEdit, JobsView, JobsEdit, ClientsEdit, MoneyView, MoneyEdit, RecordsDelete, StaffManage, AuditView, ShowcaseEdit],
     };
 }
 
 public static class OpsLists
 {
     public static readonly string[] Services = ["Financial model", "Ledger Terminal", "Website", "Website Care", "Cloud", "E-Invoicing and Tax Set-up", "Budget Personal Plus", "Budget Business Plus", "Budget Business Pro", "Budget Business Pro Growth", "Budget Business Pro Premier", OrderValidator.Partnership, "Not sure yet", "Other"];
+    public static readonly string[] ShowcaseKinds = ["Partner", "Client", "Certification"];
     public static readonly string[] LeadStatuses = ["New", "Contacted", "Quoted", "Won", "Lost"];
     public static readonly string[] JobStatuses = ["Not started", "In progress", "Delivered", "Closed", "Cancelled"];
     public static readonly string[] Currencies = ["NGN", "USD", "GBP", "EUR"];

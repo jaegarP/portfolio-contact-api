@@ -147,6 +147,9 @@ public sealed partial class OpsService : IOpsLeadSink
                 (_, true, "payment/delete") => await DeletePaymentAsync(me, await BodyAsync<IdIn>(r, ct), ct),
                 (_, true, "expense/save") => await SaveExpenseAsync(me, await BodyAsync<ExpenseIn>(r, ct), ct),
                 (_, true, "expense/delete") => await DeleteExpenseAsync(me, await BodyAsync<IdIn>(r, ct), ct),
+                (true, _, "showcase") => await ListShowcaseAsync(me, ct),
+                (_, true, "showcase/save") => await SaveShowcaseAsync(me, await BodyAsync<ShowcaseIn>(r, ct), ct),
+                (_, true, "showcase/delete") => await DeleteShowcaseAsync(me, await BodyAsync<IdIn>(r, ct), ct),
                 (_, true, "staff/save") => await SaveStaffAsync(me, await BodyAsync<StaffIn>(r, ct), ct),
                 (_, true, "staff/password") => await ResetPasswordAsync(me, await BodyAsync<StaffIn>(r, ct), ct),
                 (_, true, "permissions/save") => await SavePermissionsAsync(me, await BodyAsync<PermissionsIn>(r, ct), ct),
@@ -303,6 +306,7 @@ public sealed partial class OpsService : IOpsLeadSink
             {
                 services = OpsLists.Services, leadStatuses = OpsLists.LeadStatuses, jobStatuses = OpsLists.JobStatuses,
                 currencies = OpsLists.Currencies, paymentMethods = OpsLists.PaymentMethods, expenseCategories = OpsLists.ExpenseCategories,
+                showcaseKinds = OpsLists.ShowcaseKinds,
             },
             staff = staff.OrderBy(s => s.DisplayName).Select(s => new
             {
